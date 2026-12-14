@@ -4,7 +4,7 @@ using UnityEngine;
 namespace VoiceAgent
 {
     /// <summary>
-    /// The one language setting both scenes share (EN / KR / AR toggle, see <see cref="LanguageToggle"/>). It picks the
+    /// The one language setting both scenes share (EN / KR / AR / TR toggle, see <see cref="LanguageToggle"/>). It picks the
     /// speech-to-text language, the language Nova / Tiger reply in, and the TTS voice language. It survives scene
     /// switches (static) and app restarts (PlayerPrefs); <see cref="Changed"/> fires on every switch so listeners update
     /// mid-session without a reload.
@@ -46,20 +46,21 @@ namespace VoiceAgent
             Changed?.Invoke(lang);
         }
 
-        /// <summary>ISO 639-1 code: en, ko, ar.</summary>
-        public static string Code(Lang lang) => lang switch { Lang.Ko => "ko", Lang.Ar => "ar", _ => "en" };
+        /// <summary>ISO 639-1 code: en, ko, ar, tr.</summary>
+        public static string Code(Lang lang) => lang switch { Lang.Ko => "ko", Lang.Ar => "ar", Lang.Tr => "tr", _ => "en" };
 
         public static Lang Parse(string code) => (code ?? string.Empty).Trim().ToLowerInvariant() switch
         {
             "ko" or "kr" => Lang.Ko,
             "ar" => Lang.Ar,
+            "tr" => Lang.Tr,
             _ => Lang.En,
         };
 
-        /// <summary>One of three strings by language.</summary>
-        public static string Pick(Lang lang, string en, string ko, string ar) => lang switch { Lang.Ko => ko, Lang.Ar => ar, _ => en };
+        /// <summary>One of four strings by language.</summary>
+        public static string Pick(Lang lang, string en, string ko, string ar, string tr) => lang switch { Lang.Ko => ko, Lang.Ar => ar, Lang.Tr => tr, _ => en };
 
-        public static string Pick(string en, string ko, string ar) => Pick(Current, en, ko, ar);
+        public static string Pick(string en, string ko, string ar, string tr) => Pick(Current, en, ko, ar, tr);
 
         // Enter Play Mode without a domain reload keeps statics: drop listeners from the last session (the setting stays).
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

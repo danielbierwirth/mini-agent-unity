@@ -123,17 +123,17 @@ namespace VoiceAgent
 
         public List<RankedCommand> ShowChips(string text)
         {
-            // The Decision AI head never saw Arabic: Arabic the command rules can't read is conversation, not a command.
-            if (string.IsNullOrWhiteSpace(text) || IsArabicChat(text))
+            // The Decision AI head never saw Arabic or Turkish: such text the command rules can't read is conversation, not a command.
+            if (string.IsNullOrWhiteSpace(text) || IsNativeChat(text))
             {
                 m_View.SetChips(null);
                 return null;
             }
-            var rewrite = ArabicText.ContainsArabic(text) ? ArabicCommands.ToEnglish(text) : null;
+            var rewrite = NativeCommands.ToEnglish(text);
             var top = Ranking.Top(m_Catalog, m_Ranker.Score(rewrite ?? text), m_View.MaxChips);
-            // The Arabic rules have already recognised a question about the world; the English-trained head can still
+            // The Arabic / Turkish rules have already recognised a question about the world; the English-trained head can still
             // score "search the web for <Arabic words>" as chat ("كيف تعمل الطائرة؟"), so the rules decide.
-            if (rewrite != null && rewrite.StartsWith(ArabicCommands.SearchPrefix, System.StringComparison.Ordinal) && m_Catalog.IndexOf(CommandCatalog.WebSearch) >= 0)
+            if (rewrite != null && rewrite.StartsWith(NativeCommands.SearchPrefix, System.StringComparison.Ordinal) && m_Catalog.IndexOf(CommandCatalog.WebSearch) >= 0)
             {
                 top.RemoveAll(r => r.Command.id == CommandCatalog.WebSearch);
                 top.Insert(0, new RankedCommand(m_Catalog[CommandCatalog.WebSearch], 1f));
@@ -143,7 +143,7 @@ namespace VoiceAgent
             return top;
         }
 
-        static bool IsArabicChat(string text) => ArabicText.ContainsArabic(text) && ArabicCommands.ToEnglish(text) == null;
+        static bool IsNativeChat(string text) => NativeCommands.IsNative(text) && NativeCommands.ToEnglish(text) == null;
 
         /// <summary>A spoken turn has started (the timing panel shows it as listening).</summary>
         public void BeginVoiceTurn()
@@ -168,7 +168,7 @@ namespace VoiceAgent
                 if (voice is { } v)
                 {
                     m_Timing.Listening(v.Partials, v.SpeechSeconds);
-                    m_Timing.Stage(0, AppLanguage.Current == Lang.Ar ? $"Speech to text / Whisper-{ModelRoots.WhisperSize}" : "Speech to text / SenseVoice", v.SttMs, 0);
+                    m_Timing.Stage(0, SpeechLanguage.UsesWhisper(AppLanguage.Current) ? $"Speech to text / Whisper-{ModelRoots.WhisperSizeFor(AppLanguage.Current)}" : "Speech to text / SenseVoice", v.SttMs, 0);
                 }
                 else m_Timing.Stage(0, "Speech to text / typed", 0, 0);
             }
@@ -248,7 +248,7 @@ namespace VoiceAgent
                 // Internet answers are in the selected language: Korean searches Korean sources, Arabic Arabic ones. Weather
                 // and time read the English rewrite of an Arabic question ("in Dubai"); a search keeps the words as typed.
                 var lang = AppLanguage.Current;
-                var question = command.id == CommandCatalog.WebSearch ? userText : ArabicCommands.ForModel(userText);
+                var question = command.id == CommandCatalog.WebSearch ? userText : NativeCommands.ForModel(userText);
                 var generation = m_Generation;
                 m_Busy = true;
                 m_View.SetMicState(MicState.Thinking);
@@ -301,7 +301,7 @@ namespace VoiceAgent
         const string ChatRules = "You cannot operate devices from this conversation: if asked to control something, say you can't do that here and never claim you did it. Never say which AI model you are or who made it.";
 
         static string WithSources(string text, string sources) =>
-            string.IsNullOrEmpty(sources) ? text : $"{text}\n<size=15><color=#6B6780>{(AppLanguage.Current == Lang.Ar ? "المصدر" : "Source")} / {sources}</color></size>";
+            string.IsNullOrEmpty(sources) ? text : $"{text}\n<size=15><color=#6B6780>{AppLanguage.Pick("Source", "Source", "المصدر", "Kaynak")} / {sources}</color></size>";
 
         async Awaitable Reply(string text, MessageView bubble = null, string prefix = null, Lang? language = null)
         {

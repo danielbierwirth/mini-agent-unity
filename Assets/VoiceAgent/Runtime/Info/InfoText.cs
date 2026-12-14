@@ -118,7 +118,7 @@ namespace VoiceAgent.Info
         public static string SearchQuery(string text)
         {
             var q = TextScan.ReplaceRuns(text ?? string.Empty, TextScan.Punctuation, " ").Trim();
-            if (LangDetect.Of(q) == Lang.Ar) return ArabicCommands.SearchTopic(q);
+            if (LangDetect.Of(q) == Lang.Ar || TurkishText.IsTurkish(q)) return NativeCommands.SearchTopic(q);
             if (LangDetect.Of(q) == Lang.Ko)
             {
                 for (var changed = true; changed;)

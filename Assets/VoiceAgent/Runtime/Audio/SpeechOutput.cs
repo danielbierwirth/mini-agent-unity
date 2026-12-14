@@ -150,6 +150,7 @@ namespace VoiceAgent
         {
             var s = sentence.TrimEnd();
             if (language == SupertonicLanguage.ar) s = ArabicNumbers.Speakable(s);
+            else if (language == SupertonicLanguage.tr) s = TurkishNumbers.Speakable(s);
             if (s.Length == 0 || "?!？！…؟".IndexOf(s[^1]) >= 0) return s;
             return s.TrimEnd('.', '。', '۔') + "..";
         }
@@ -174,7 +175,9 @@ namespace VoiceAgent
                 else if (ArabicText.IsArabicLetter(c)) arabic++;
             }
             if (letters > 0 && arabic * 10 >= letters * 3) return SupertonicLanguage.ar;
-            return letters > 0 && hangul * 10 >= letters * 3 ? SupertonicLanguage.ko : SupertonicLanguage.en;
+            if (letters > 0 && hangul * 10 >= letters * 3) return SupertonicLanguage.ko;
+            // Turkish shares the Latin script with English: its own letters, or Latin text while Turkish is selected.
+            return TurkishText.HasTurkishLetters(text) || (letters > 0 && AppLanguage.Current == Lang.Tr) ? SupertonicLanguage.tr : SupertonicLanguage.en;
         }
 
         /// <summary>Synthesizes the whole text in its language without playing it (tests: speech → STT round trips).</summary>

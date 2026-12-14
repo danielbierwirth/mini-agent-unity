@@ -18,7 +18,7 @@ public class VoiceCommandInput : MonoBehaviour
     [SerializeField] private Button _micButton;
     [Tooltip("Shows partial transcripts while you talk (the agent's command field).")]
     [SerializeField] private TMP_InputField _input;
-    [Tooltip("The speech-to-text model for Arabic (VoiceAgent ▸ Speech installs each). The dialect model is whisper-small fine-tuned on 13 Arabic dialects.")]
+    [Tooltip("The speech-to-text model for Arabic (VoiceAgent ▸ Speech installs each). The dialect model is whisper-small fine-tuned on 13 Arabic dialects. Turkish uses the same size, with stock small in place of the dialect model.")]
     [SerializeField] private ArabicWhisper _arabicSpeech = ArabicWhisper.SmallDialect;
 
     [Header("Mic button colors")]
@@ -78,7 +78,7 @@ public class VoiceCommandInput : MonoBehaviour
         m_Voice.Final += OnFinal;
         m_Voice.ListeningStopped += () => SetButton("Mic", _idleColor, true);
         SetButton("Mic", _idleColor, true);
-        Debug.Log($"[Voice] speech-to-text ready (Silero VAD + SenseVoice; Whisper-{ModelRoots.WhisperSize} for Arabic)");
+        Debug.Log($"[Voice] speech-to-text ready (Silero VAD + SenseVoice; Whisper-{ModelRoots.WhisperSize} for Arabic, Whisper-{ModelRoots.WhisperSizeFor(Lang.Tr)} for Turkish)");
     }
 
     void ToggleListen()
@@ -91,7 +91,7 @@ public class VoiceCommandInput : MonoBehaviour
         {
             Debug.LogWarning(m_Voice.CanListen
                 ? "[Voice] can't listen: no microphone, or mic permission not granted yet."
-                : $"[Voice] can't listen: no speech model for {AppLanguage.Code(m_Voice.Language)} (Arabic needs Whisper-{ModelRoots.WhisperSize}: install it from VoiceAgent ▸ Speech).");
+                : $"[Voice] can't listen: no speech model for {AppLanguage.Code(m_Voice.Language)} (Arabic and Turkish need Whisper-{ModelRoots.WhisperSizeFor(m_Voice.Language)}: install it from VoiceAgent ▸ Speech).");
             return;
         }
         if (_input != null) _input.text = "";

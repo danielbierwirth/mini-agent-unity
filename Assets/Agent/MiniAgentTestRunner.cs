@@ -6,7 +6,7 @@ using UnityEngine.UI;
 
 /// <summary>
 /// Drives a scripted list of commands through <see cref="HomeAgentConnector"/>, one at
-/// a time, in the selected language (English, Korean or Arabic list). Put this on a "Test" GameObject in the scene,
+/// a time, in the selected language (English, Korean, Arabic or Turkish list). Put this on a "Test" GameObject in the scene,
 /// fill the lists in the Inspector (executed top to bottom), and set the timings. When the scene
 /// starts it waits <see cref="_startDelay"/> seconds, then submits each command, waiting
 /// <see cref="_interval"/> seconds between them (and for the agent to finish each turn).
@@ -89,12 +89,30 @@ public class MiniAgentTestRunner : MonoBehaviour
         "كيف حالك اليوم؟"
     };
 
+    [Tooltip("Turkish commands.")]
+    [SerializeField]
+    private List<string> _commandsTr = new List<string>
+    {
+        "Oturma odasının ışığını aç",
+        "Mutfak ışığını mavi yap",
+        "Televizyonu aç",
+        "Oturma odasında müzik çal",
+        "Sesi 30 yap",
+        "Rock müzik çal",
+        "Süpürgeyi çalıştır",
+        "Oturma odasının ışığını kapat ve televizyonu kapat",
+        "Seul'de hava nasıl?",
+        "Saat kaç?",
+        "Yatak odasındaki bilgisayarı aç",
+        "Bugün nasılsın?"
+    };
+
     /// <summary>The command list for the selected language (English when that list is empty).</summary>
     List<string> Commands
     {
         get
         {
-            var list = VoiceAgent.AppLanguage.Current switch { VoiceAgent.Lang.Ko => _commandsKo, VoiceAgent.Lang.Ar => _commandsAr, _ => _commands };
+            var list = VoiceAgent.AppLanguage.Current switch { VoiceAgent.Lang.Ko => _commandsKo, VoiceAgent.Lang.Ar => _commandsAr, VoiceAgent.Lang.Tr => _commandsTr, _ => _commands };
             return list != null && list.Count > 0 ? list : _commands;
         }
     }

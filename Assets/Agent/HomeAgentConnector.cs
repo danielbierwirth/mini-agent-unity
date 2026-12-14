@@ -8,7 +8,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
-using VoiceAgent;                 // AppLanguage, ArabicCommands, SpeechOutput, ModelRoots
+using VoiceAgent;                 // AppLanguage, NativeCommands, SpeechOutput, ModelRoots
 using VoiceAgent.Info;            // InfoAgent, AnswerWriter, LlmClient: the same web answers and language model as VoiceAgentDemo
 
 /// <summary>
@@ -24,8 +24,8 @@ using VoiceAgent.Info;            // InfoAgent, AnswerWriter, LlmClient: the sam
 /// block on the generator leaves this connector unchanged.
 ///
 /// Language: replies follow the selected <see cref="AppLanguage"/> (EN / KR / AR, <see cref="AgentReplies"/>). The
-/// model was trained on English and Korean only, so an Arabic command is first rewritten to the English command it
-/// means (<see cref="ArabicCommands"/>); tool names, arguments and device IDs stay English.
+/// model was trained on English and Korean only, so an Arabic or Turkish command is first rewritten to the English command
+/// it means (<see cref="ArabicCommands"/>, <see cref="TurkishCommands"/>); tool names, arguments and device IDs stay English.
 /// </summary>
 public class HomeAgentConnector : MonoBehaviour
 {
@@ -226,22 +226,22 @@ public class HomeAgentConnector : MonoBehaviour
 
         // Intents the model was never trained on (stop_vacuum, volume_up/down, introduce_self) are matched
         // first; their call goes through the same parser + schema gate + executor as a generated one.
-        // Arabic → the English command the model was trained on ("أطفئ أضواء المطبخ" → "turn off the kitchen light").
-        string modelText = ArabicCommands.ForModel(user);
-        if (modelText != user) SessionLog($"AR→EN {modelText}");
+        // Arabic / Turkish → the English command the model was trained on ("أطفئ أضواء المطبخ", "mutfak ışığını kapat" → "turn off the kitchen light").
+        string modelText = NativeCommands.ForModel(user);
+        if (modelText != user) SessionLog($"{NativeCommands.Tag(user)}→EN {modelText}");
         string raw = null;
-        // Arabic the rewrite can't read is conversation: the model never saw Arabic and would invent calls for it.
-        bool arabicChat = modelText == user && ArabicText.ContainsArabic(user);
-        // An Arabic question the rules recognised as a search: the call is built here with the topic in its original
+        // Arabic or Turkish the rewrite can't read is conversation: the model never saw either and would invent calls for it.
+        bool arabicChat = modelText == user && NativeCommands.IsNative(user);
+        // An Arabic or Turkish question the rules recognised as a search: the call is built here with the topic in its original
         // spelling, since FunctionGemma garbles Arabic it has to copy ("لبنان" → "linger", "عاصمة فرنسا" → "اصمه فرنسا").
-        bool arabicSearch = modelText != user && modelText.StartsWith(ArabicCommands.SearchPrefix, System.StringComparison.Ordinal);
+        bool arabicSearch = modelText != user && modelText.StartsWith(NativeCommands.SearchPrefix, System.StringComparison.Ordinal);
         var local = arabicChat || arabicSearch ? null : LocalIntents.Match(modelText);
-        if (arabicChat) SessionLog("AR    no command, chat");
+        if (arabicChat) SessionLog($"{NativeCommands.Tag(user)}    no command, chat");
         else if (arabicSearch)
         {
-            var topic = ArabicCommands.SearchTopic(user);
+            var topic = NativeCommands.SearchTopic(user);
             raw = $"call:web_search{{query:<escape>{topic}<escape>}}";
-            SessionLog($"AR    search {topic}");
+            SessionLog($"{NativeCommands.Tag(user)}    search {topic}");
         }
         else if (local != null) { raw = $"call:{local}{{}}"; SessionLog($"LOCAL {local}"); }
         else yield return _agent.GenerateCallRoutine(modelText, r => raw = r);
@@ -311,8 +311,8 @@ public class HomeAgentConnector : MonoBehaviour
         else if (calls.Count == 0) SetStatus($"no tool {agentMs}ms");
     }
 
-    // An Arabic turn's rewrite names the city in English ("what's the weather in Dubai"). FunctionGemma can't copy a
-    // city it never saw in training ("Dubai" → "dubli", in English too), so for Arabic turns the rewrite's city wins
+    // An Arabic or Turkish turn's rewrite names the city in English ("what's the weather in Dubai"). FunctionGemma can't copy a
+    // city it never saw in training ("Dubai" → "dubli", in English too), so for those turns the rewrite's city wins
     // whenever the model's city isn't in the sentence. English and Korean turns keep the model's argument.
     static void PinRewrittenCity(List<ParsedCall> calls, string modelText)
     {
@@ -326,7 +326,7 @@ public class HomeAgentConnector : MonoBehaviour
             for (int i = 0; i < call.Args.Count; i++)
                 if (call.Args[i].Key == "city" && modelText.IndexOf(call.Args[i].Value ?? "", System.StringComparison.OrdinalIgnoreCase) < 0)
                 {
-                    SessionLog($"CITY  {call.Args[i].Value} → {city} (from the Arabic rewrite)");
+                    SessionLog($"CITY  {call.Args[i].Value} → {city} (from the rewrite)");
                     call.Args[i] = new KeyValuePair<string, string>("city", city);
                 }
         }

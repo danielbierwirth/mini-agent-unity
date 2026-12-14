@@ -5,14 +5,14 @@ using UnityEngine.UI;
 namespace VoiceAgent
 {
     /// <summary>
-    /// The EN / KR / AR toggle: a three-segment control on its own overlay canvas (like SceneToggle), so it looks the
+    /// The EN / KR / AR / TR toggle: a four-segment control on its own overlay canvas (like SceneToggle), so it looks the
     /// same in both scenes. It edits the one shared <see cref="AppLanguage"/>; speech input, replies and speech output
     /// follow it from the next turn on, without a scene reload. The labels are RTL text components (the Arabic one is
     /// shaped by RTLTMPro).
     /// </summary>
     public sealed class LanguageToggle : MonoBehaviour
     {
-        static readonly (Lang Lang, string Label)[] s_Options = { (Lang.En, "EN"), (Lang.Ko, "한국어"), (Lang.Ar, "العربية") };
+        static readonly (Lang Lang, string Label)[] s_Options = { (Lang.En, "EN"), (Lang.Ko, "한국어"), (Lang.Ar, "العربية"), (Lang.Tr, "Türkçe") };
 
         [Header("Placement (reference resolution 1920 x 1080)")]
         [Tooltip("Anchor and pivot: (0,1) top-left, (0.5,1) top-center, (1,1) top-right.")]

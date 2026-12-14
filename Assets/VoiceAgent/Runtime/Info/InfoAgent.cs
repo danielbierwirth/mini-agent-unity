@@ -77,7 +77,7 @@ namespace VoiceAgent.Info
         public static bool Supports(string commandId) => commandId is "get_weather" or "get_location" or "get_time" or CommandCatalog.WebSearch;
 
         /// <summary>The placeholder bubble shown while an answer is being fetched.</summary>
-        public static string LookingUp(Lang lang) => AppLanguage.Pick(lang, "Looking it up…", "찾아보는 중…", "أبحث عن ذلك…");
+        public static string LookingUp(Lang lang) => AppLanguage.Pick(lang, "Looking it up…", "찾아보는 중…", "أبحث عن ذلك…", "Araştırıyorum…");
 
         /// <summary>The timing panel's action label for an answer from <see cref="AnswerAsync"/>, naming the writer when a model wrote it.</summary>
         public static string ActionLabel(string commandId, InfoAnswer answer) =>
@@ -128,7 +128,8 @@ namespace VoiceAgent.Info
             }
             if (!answer.Found && string.IsNullOrEmpty(answer.Speech) && commandId != CommandCatalog.WebSearch)
                 answer.Speech = AppLanguage.Pick(lang, "I couldn't reach the internet for that. Please check the connection.",
-                    "인터넷에서 정보를 가져오지 못했어요. 연결을 확인해 주세요.", "لم أتمكن من الوصول إلى الإنترنت. يرجى التحقق من الاتصال.");
+                    "인터넷에서 정보를 가져오지 못했어요. 연결을 확인해 주세요.", "لم أتمكن من الوصول إلى الإنترنت. يرجى التحقق من الاتصال.",
+                    "Bunun için internete ulaşamadım. Lütfen bağlantını kontrol et.");
             answer.Ms = clock.Elapsed.TotalMilliseconds;
             return answer;
         }
@@ -137,7 +138,7 @@ namespace VoiceAgent.Info
         async Awaitable Write(string text, Lang lang, InfoAnswer answer, Action<string> step, CancellationToken cancel)
         {
             if (Writer == null) return;
-            step(AppLanguage.Pick(lang, "Writing the answer…", "답을 정리하는 중…", "أكتب الإجابة…"));
+            step(AppLanguage.Pick(lang, "Writing the answer…", "답을 정리하는 중…", "أكتب الإجابة…", "Cevabı yazıyorum…"));
             var clock = Stopwatch.StartNew();
             var written = await Writer.WriteSearchAnswerAsync(text, answer.Evidence, lang, cancel);
             answer.WriteMs = clock.Elapsed.TotalMilliseconds;
@@ -155,10 +156,10 @@ namespace VoiceAgent.Info
 
         async Awaitable Weather(string text, Lang lang, InfoAnswer answer, Action<string> step, CancellationToken cancel)
         {
-            step(AppLanguage.Pick(lang, "Finding the place…", "위치 확인 중…", "أحدد المكان…"));
+            step(AppLanguage.Pick(lang, "Finding the place…", "위치 확인 중…", "أحدد المكان…", "Yeri buluyorum…"));
             var place = await m_Geo.PlaceInTextAsync(text, lang, cancel) ?? await m_Geo.IpPlaceAsync(lang, cancel);
             if (place == null) return;
-            step(AppLanguage.Pick(lang, $"Fetching weather for {place.Name}…", $"{place.Name} 날씨 가져오는 중…", $"أجلب طقس {place.Name}…"));
+            step(AppLanguage.Pick(lang, $"Fetching weather for {place.Name}…", $"{place.Name} 날씨 가져오는 중…", $"أجلب طقس {place.Name}…", $"{place.Name} için hava durumu alınıyor…"));
             var forecast = await m_Geo.ForecastAsync(place, cancel);
             if (forecast == null) return;
             answer.Speech = GeoWeather.WeatherReply(place, forecast, GeoWeather.DayOffset(text), lang);
@@ -170,7 +171,7 @@ namespace VoiceAgent.Info
         {
             var place = await m_Geo.PlaceInTextAsync(text, lang, cancel);
             if (place == null) return false;
-            step(AppLanguage.Pick(lang, $"Looking up the time zone of {place.Name}…", $"{place.Name} 시간대 확인 중…", $"أبحث عن المنطقة الزمنية لـ {place.Name}…"));
+            step(AppLanguage.Pick(lang, $"Looking up the time zone of {place.Name}…", $"{place.Name} 시간대 확인 중…", $"أبحث عن المنطقة الزمنية لـ {place.Name}…", $"{place.Name} saat dilimi aranıyor…"));
             var forecast = await m_Geo.ForecastAsync(place, cancel);
             if (forecast == null) return false;
             answer.Speech = GeoWeather.TimeReply(place, forecast.UtcOffsetSeconds, DateTime.UtcNow, lang);
@@ -181,7 +182,7 @@ namespace VoiceAgent.Info
 
         async Awaitable Location(Lang lang, InfoAnswer answer, Action<string> step, CancellationToken cancel)
         {
-            step(AppLanguage.Pick(lang, "Locating by IP…", "IP로 위치 확인 중…", "أحدد الموقع عبر IP…"));
+            step(AppLanguage.Pick(lang, "Locating by IP…", "IP로 위치 확인 중…", "أحدد الموقع عبر IP…", "IP ile konum belirleniyor…"));
             var place = await m_Geo.IpPlaceAsync(lang, cancel);
             if (place == null) return;
             answer.Speech = GeoWeather.LocationReply(place, lang);
@@ -193,15 +194,15 @@ namespace VoiceAgent.Info
         {
             var query = InfoText.SearchQuery(text);
             var news = InfoText.IsNewsQuestion(text);
-            var sourceNames = news ? AppLanguage.Pick(lang, "Google News / Bing News", "Google 뉴스 / Bing 뉴스", "Google News / Bing News")
-                : AppLanguage.Pick(lang, "Wikipedia / DuckDuckGo / Bing", "위키백과", "ويكيبيديا");
+            var sourceNames = news ? AppLanguage.Pick(lang, "Google News / Bing News", "Google 뉴스 / Bing 뉴스", "Google News / Bing News", "Google Haberler / Bing Haberler")
+                : AppLanguage.Pick(lang, "Wikipedia / DuckDuckGo / Bing", "위키백과", "ويكيبيديا", "Vikipedi");
             step(AppLanguage.Pick(lang, $"Searching '{query}'… ({sourceNames})", $"'{query}' {(news ? "뉴스 찾는" : "검색")} 중… ({sourceNames})",
-                $"أبحث عن '{query}'… ({sourceNames})"));
+                $"أبحث عن '{query}'… ({sourceNames})", $"'{query}' {(news ? "haberleri aranıyor" : "aranıyor")}… ({sourceNames})"));
 
             // Property questions ("capital of …", "when was … born") get a structured answer from Wikidata first. The text
             // sources only run when it has none, which keeps Wikipedia's small anonymous request budget for them.
             // Wikidata's question patterns and answer sentences are English and Korean; Arabic goes to the text sources.
-            var fact = news || lang == Lang.Ar ? null : Wikidata.Parse(text);
+            var fact = news || lang == Lang.Ar || lang == Lang.Tr ? null : Wikidata.Parse(text);
             if (fact != null)
             {
                 answer.Steps.Add($"wikidata: {fact}");
@@ -255,7 +256,7 @@ namespace VoiceAgent.Info
                     foreach (var word in words)
                     {
                         step(AppLanguage.Pick(lang, $"No article for '{query}'; trying '{word}'…", $"'{query}' 문서가 없어 '{word}'(으)로 다시 찾는 중…",
-                            $"لا توجد مقالة عن '{query}'؛ أجرب '{word}'…"));
+                            $"لا توجد مقالة عن '{query}'؛ أجرب '{word}'…", $"'{query}' için madde yok; '{word}' deneniyor…"));
                         var retry = await Safe(() => SearchSources.WikipediaAsync(m_Web, word, lang, 2, cancel), "wikipedia-retry", step);
                         answer.Steps.Add($"retry '{word}': {retry.Count}");
                         if (retry.Count == 0) continue;
@@ -272,7 +273,7 @@ namespace VoiceAgent.Info
             }
             if (passages.Count == 0) return;
 
-            step(AppLanguage.Pick(lang, $"Ranking {passages.Count} results…", $"자료 {passages.Count}개에서 답 고르는 중…", $"أرتب {passages.Count} نتيجة…"));
+            step(AppLanguage.Pick(lang, $"Ranking {passages.Count} results…", $"자료 {passages.Count}개에서 답 고르는 중…", $"أرتب {passages.Count} نتيجة…", $"{passages.Count} sonuç sıralanıyor…"));
             var expect = PassageRanker.Expect(text);
             var ranked = m_Ranker.Rank(text, query, passages);
             foreach (var c in ranked.Take(3)) answer.Steps.Add("rank: " + c);
@@ -283,7 +284,7 @@ namespace VoiceAgent.Info
                 var english = passages.FirstOrDefault(p => !string.IsNullOrEmpty(p.EnglishTitle))?.EnglishTitle;
                 if (english != null)
                 {
-                    step(AppLanguage.Pick(lang, $"Checking '{english}'…", $"영어 위키백과 '{english}' 확인 중…", $"أتحقق من '{english}'…"));
+                    step(AppLanguage.Pick(lang, $"Checking '{english}'…", $"영어 위키백과 '{english}' 확인 중…", $"أتحقق من '{english}'…", $"İngilizce Vikipedi'de '{english}' kontrol ediliyor…"));
                     var more = await Safe(() => SearchSources.WikipediaIntroAsync(m_Web, english, Lang.En, cancel), "wikipedia-en", step);
                     var rankedEn = m_Ranker.Rank(english + " " + text, english, more, expect);
                     answer.Steps.Add($"cross-lingual: {more.Count} passages, best {(rankedEn.Count > 0 ? rankedEn[0].ToString() : "none")}");
@@ -340,8 +341,8 @@ namespace VoiceAgent.Info
                     headlines.Add(c);
             if (headlines.Count == 0) return;
             var lines = headlines.Select(h => InfoText.Speakable(h.Sentence).TrimEnd('.', ' ')).ToList();
-            answer.Speech = AppLanguage.Pick(lang, $"Here's the latest on {query}: {lines[0]}.", $"{query} 최근 소식이에요: {lines[0]}.", $"آخر الأخبار عن {query}: {lines[0]}.");
-            if (lines.Count > 1) answer.Speech += AppLanguage.Pick(lang, $" Also, {lines[1]}.", $" 또, {lines[1]}.", $" وأيضًا، {lines[1]}.");
+            answer.Speech = AppLanguage.Pick(lang, $"Here's the latest on {query}: {lines[0]}.", $"{query} 최근 소식이에요: {lines[0]}.", $"آخر الأخبار عن {query}: {lines[0]}.", $"{query} hakkında son haberler: {lines[0]}.");
+            if (lines.Count > 1) answer.Speech += AppLanguage.Pick(lang, $" Also, {lines[1]}.", $" 또, {lines[1]}.", $" وأيضًا، {lines[1]}.", $" Ayrıca, {lines[1]}.");
             answer.Sources = string.Join(" / ", headlines.Select(h => h.Passage.Source + (h.Passage.Date != null ? $" {h.Passage.Date[5..]}" : string.Empty)).Distinct());
         }
 

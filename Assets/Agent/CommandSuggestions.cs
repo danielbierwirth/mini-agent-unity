@@ -7,7 +7,7 @@ using VoiceAgent;   // AppLanguage
 /// <summary>
 /// The row of example commands above the input field. Tapping one puts its text in the input field and submits it;
 /// the shuffle button deals a new random set. The buttons are disabled while the agent loads or answers.
-/// The examples are in the selected language (EN / KR / AR) and are dealt again when it changes.
+/// The examples are in the selected language (EN / KR / AR / TR) and are dealt again when it changes.
 /// </summary>
 public sealed class CommandSuggestions : MonoBehaviour
 {
@@ -65,10 +65,29 @@ public sealed class CommandSuggestions : MonoBehaviour
         "كيف حالك اليوم؟",
     };
 
+    static readonly string[] s_Turkish =
+    {
+        "Oturma odasının ışığını aç",
+        "Yatak odasının ışığını kapat",
+        "Mutfak ışığını mavi yap",
+        "Yatak odasının ışığını %30 aç",
+        "Televizyonu aç",
+        "Caz çal",
+        "Müziği durdur",
+        "Sesi 60 yap",
+        "Süpürgeyi çalıştır",
+        "Televizyonu aç ve mutfak ışığını kapat",
+        "İstanbul'da hava nasıl?",
+        "Tokyo'da saat kaç?",
+        "Neredeyim?",
+        "Bugün nasılsın?",
+    };
+
     static string[] Examples => AppLanguage.Current switch
     {
         Lang.Ko => s_Korean,
         Lang.Ar => s_Arabic,
+        Lang.Tr => s_Turkish,
         _ => s_English,
     };
 

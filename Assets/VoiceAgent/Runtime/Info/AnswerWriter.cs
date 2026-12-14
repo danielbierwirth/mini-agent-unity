@@ -21,7 +21,8 @@ namespace VoiceAgent.Info
         public static string LanguageRule(Lang lang) => AppLanguage.Pick(lang,
             "Reply ONLY in English, whatever language the user writes in.",
             "Reply ONLY in Korean (polite 해요체), whatever language the user writes in.",
-            "Reply ONLY in Modern Standard Arabic, in Arabic script, whatever language the user writes in.");
+            "Reply ONLY in Modern Standard Arabic, in Arabic script, whatever language the user writes in.",
+            "Reply ONLY in Turkish, with correct Turkish letters (ç, ğ, ı, İ, ö, ş, ü), whatever language the user writes in.");
 
         /// <summary>Replies are read aloud by the TTS and shown in a small bubble.</summary>
         public const string SpokenStyle = "Write plain spoken sentences: no lists, markdown, links or emoji.";
@@ -55,13 +56,25 @@ namespace VoiceAgent.Info
             return clean;
         }
 
-        /// <summary>Korean and Arabic replies must contain that script; English ones must contain neither.</summary>
+        /// <summary>Korean and Arabic replies must contain that script; Turkish ones Latin letters and neither script (an English drift is
+        /// caught by <see cref="LooksEnglish"/>); English ones neither script.</summary>
         public static bool InLanguage(string reply, Lang lang) => lang switch
         {
             Lang.Ar => ArabicText.ContainsArabic(reply),
             Lang.Ko => ContainsHangul(reply),
+            Lang.Tr => !ArabicText.ContainsArabic(reply) && !ContainsHangul(reply) && !LooksEnglish(reply),
             _ => !ArabicText.ContainsArabic(reply) && !ContainsHangul(reply),
         };
+
+        static readonly string[] s_EnglishWords = { "the", "is", "are", "and", "of", "it", "you", "to", "in", "a", "that", "this" };
+
+        /// <summary>A Latin reply with no Turkish letters and several common English words: an English drift in a Turkish turn.</summary>
+        static bool LooksEnglish(string text)
+        {
+            if (TurkishText.HasTurkishLetters(text) || text.IndexOfAny(new[] { 'ç', 'ö', 'ü', 'Ç', 'Ö', 'Ü' }) >= 0) return false;
+            var words = System.Text.RegularExpressions.Regex.Split(text.ToLowerInvariant(), @"[^a-z]+");
+            return words.Count(w => s_EnglishWords.Contains(w)) >= 2;
+        }
 
         static bool ContainsHangul(string text)
         {

@@ -13,29 +13,30 @@ namespace VoiceAgent
     {
         public readonly struct LightColor
         {
-            public readonly string Name, NameKo, NameAr;
+            public readonly string Name, NameKo, NameAr, NameTr;
             public readonly Color Value;
 
-            public LightColor(string name, string nameKo, string nameAr, Color value)
+            public LightColor(string name, string nameKo, string nameAr, string nameTr, Color value)
             {
                 Name = name;
                 NameKo = nameKo;
                 NameAr = nameAr;
+                NameTr = nameTr;
                 Value = value;
             }
 
-            public string In(Lang lang) => AppLanguage.Pick(lang, Name, NameKo, NameAr);
+            public string In(Lang lang) => AppLanguage.Pick(lang, Name, NameKo, NameAr, NameTr);
         }
 
         public static readonly LightColor[] Colors =
         {
-            new("red", "빨간색", "أحمر", new Color(1f, 0.27f, 0.27f)),
-            new("orange", "주황색", "برتقالي", new Color(1f, 0.6f, 0.2f)),
-            new("yellow", "노란색", "أصفر", new Color(1f, 0.87f, 0.25f)),
-            new("green", "초록색", "أخضر", new Color(0.35f, 0.85f, 0.4f)),
-            new("blue", "파란색", "أزرق", new Color(0.3f, 0.55f, 1f)),
-            new("indigo", "남색", "نيلي", new Color(0.35f, 0.3f, 0.85f)),
-            new("violet", "보라색", "بنفسجي", new Color(0.75f, 0.4f, 1f)),
+            new("red", "빨간색", "أحمر", "kırmızı", new Color(1f, 0.27f, 0.27f)),
+            new("orange", "주황색", "برتقالي", "turuncu", new Color(1f, 0.6f, 0.2f)),
+            new("yellow", "노란색", "أصفر", "sarı", new Color(1f, 0.87f, 0.25f)),
+            new("green", "초록색", "أخضر", "yeşil", new Color(0.35f, 0.85f, 0.4f)),
+            new("blue", "파란색", "أزرق", "mavi", new Color(0.3f, 0.55f, 1f)),
+            new("indigo", "남색", "نيلي", "lacivert", new Color(0.35f, 0.3f, 0.85f)),
+            new("violet", "보라색", "بنفسجي", "mor", new Color(0.75f, 0.4f, 1f)),
         };
 
         public const int DefaultColor = 2;
@@ -49,6 +50,9 @@ namespace VoiceAgent
             // Arabic, matched on ArabicText.Normalize'd text (أحمر → احمر).
             ("احمر", "red"), ("برتقالي", "orange"), ("اصفر", "yellow"), ("اخضر", "green"), ("ازرق", "blue"), ("نيلي", "indigo"),
             ("بنفسجي", "violet"), ("ارجواني", "violet"),
+            // Turkish, matched on TurkishText.Normalize'd text (kırmızı → kirmizi), at the start of a word ("maviye", "mora").
+            ("kirmizi", "red"), ("turuncu", "orange"), ("sari", "yellow"), ("yesil", "green"), ("mavi", "blue"), ("lacivert", "indigo"),
+            ("mor", "violet"), ("eflatun", "violet"),
         };
 
         public bool LightOn { get; private set; }
@@ -98,19 +102,29 @@ namespace VoiceAgent
                 .Replace("{time}", FormatTime(DateTime.Now, language));
         }
 
-        /// <summary>The rainbow preset named in the utterance, English or Korean ("purple" counts as violet), or null.</summary>
+        /// <summary>The rainbow preset named in the utterance, English, Korean, Arabic or Turkish ("purple" counts as violet), or null.</summary>
         public static int? SpokenColor(string utterance)
         {
             // The earliest color in the sentence wins.
-            var text = ArabicText.ContainsArabic(utterance) ? ArabicText.Normalize(utterance) : utterance ?? string.Empty;
+            var turkish = !ArabicText.ContainsArabic(utterance) && TurkishText.IsTurkish(utterance);
+            var text = ArabicText.ContainsArabic(utterance) ? ArabicText.Normalize(utterance)
+                : turkish ? TurkishText.Normalize(utterance) : utterance ?? string.Empty;
             string name = null;
             var first = int.MaxValue;
             foreach (var (word, color) in s_ColorWords)
             {
-                var at = word[0] < 128 ? TextScan.IndexOfWord(text, word) : text.IndexOf(word, StringComparison.Ordinal);
+                // Turkish adds suffixes to the color ("maviye", "kırmızı yap"): a word that starts with it counts.
+                var at = turkish ? WordStart(text, word) : word[0] < 128 ? TextScan.IndexOfWord(text, word) : text.IndexOf(word, StringComparison.Ordinal);
                 if (at >= 0 && at < first) (first, name) = (at, color);
             }
             return name == null ? null : Array.FindIndex(Colors, c => c.Name == name);
+        }
+
+        static int WordStart(string text, string word)
+        {
+            for (var i = text.IndexOf(word, StringComparison.Ordinal); i >= 0; i = text.IndexOf(word, i + 1, StringComparison.Ordinal))
+                if (i == 0 || !char.IsLetter(text[i - 1])) return i;
+            return -1;
         }
 
         public static string FormatTime(DateTime time, Lang lang)
@@ -118,6 +132,7 @@ namespace VoiceAgent
             if (lang == Lang.En) return time.ToString("h:mm tt", CultureInfo.InvariantCulture);
             var hour = time.Hour % 12 == 0 ? 12 : time.Hour % 12;
             if (lang == Lang.Ar) return $"{hour}:{time.Minute:00} {(time.Hour < 12 ? "صباحًا" : "مساءً")}";
+            if (lang == Lang.Tr) return time.ToString("HH:mm", CultureInfo.InvariantCulture);
             return $"{(time.Hour < 12 ? "오전" : "오후")} {hour}시 {time.Minute}분";
         }
     }

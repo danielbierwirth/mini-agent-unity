@@ -20,5 +20,11 @@
   "reply_language_ar": "Reply only in Modern Standard Arabic, written in Arabic script.",
   "not_sure_ar": "لست متأكدة من ذلك.",
   "search_miss_prefix_ar": "لم أجد إجابة واضحة على الإنترنت، لكن هذا أفضل تخمين لدي: ",
-  "low_confidence_ar": "لم أفهم ذلك جيدًا. هل تقصد \"{command}\"؟ اضغط عليه في القائمة أو قلها مرة أخرى."
+  "low_confidence_ar": "لم أفهم ذلك جيدًا. هل تقصد \"{command}\"؟ اضغط عليه في القائمة أو قلها مرة أخرى.",
+  "greeting_tr": "Merhaba, ben Nova. Küreye dokun ya da yaz, neye ihtiyacın olduğunu söyle.",
+  "introduction_tr": "Ben Nova, bu Unity sahnesinin içinde yaşayan ev asistanıyım. Tamamen bu bilgisayarda çalışıyorum, yani söylediğin her şey burada kalıyor. Işıkları, televizyonu, bilgisayarı ve süpürgeyi açıp kapatabilir, müzik çalıp sesi ayarlayabilir, sana hava durumunu, saati ya da son haberleri söyleyebilirim.",
+  "reply_language_tr": "Reply only in Turkish.",
+  "not_sure_tr": "Bundan pek emin değilim.",
+  "search_miss_prefix_tr": "İnternette net bir cevap bulamadım, ama tahminim şu: ",
+  "low_confidence_tr": "Tam anlayamadım. \"{command}\" mı demek istedin? Soldan ona dokun ya da tekrar söyle."
 }

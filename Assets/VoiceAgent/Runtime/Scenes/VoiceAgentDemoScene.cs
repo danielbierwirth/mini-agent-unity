@@ -20,7 +20,7 @@ namespace VoiceAgent.Scenes
         [SerializeField] ProceduralMusic m_Music;
         [SerializeField] SpeechOutput m_Speech;
         [SerializeField] TimingPanel m_Timing;
-        [Tooltip("The speech-to-text model for Arabic (VoiceAgent ▸ Speech installs each). The dialect model is whisper-small fine-tuned on 13 Arabic dialects.")]
+        [Tooltip("The speech-to-text model for Arabic (VoiceAgent ▸ Speech installs each). The dialect model is whisper-small fine-tuned on 13 Arabic dialects. Turkish uses the same size, with stock small in place of the dialect model.")]
         [SerializeField] ArabicWhisper m_ArabicSpeech = ArabicWhisper.SmallDialect;
 
         [Header("Language model (OpenAI-compatible chat completions; empty endpoint = on-device Gemma3 only)")]

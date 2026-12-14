@@ -8,15 +8,15 @@ using UnityEngine;
 // Copied from voice-agent-unity and shared by both scenes (VoiceAgentDemo and MiniAgentScene's VoiceCommandInput).
 // mini-agent changes: IsLoaded, the VAD backlog is drained with Pump()'s return value (silero-vad 0.1.2), and
 // SenseVoice spreads its encoder pass over frames on mobile (sensevoice 0.1.1+) so a 3D scene keeps its frame rate.
-// Language: the selected AppLanguage, set explicitly (SenseVoice for English/Korean, Whisper for Arabic).
+// Language: the selected AppLanguage, set explicitly (SenseVoice for English/Korean, Whisper for Arabic/Turkish).
 namespace VoiceAgent
 {
     /// <summary>
     /// Microphone → Silero VAD → SenseVoice, one utterance per <see cref="Listen"/> (tap to talk).
     /// Speech start opens a SenseVoice utterance (with 0.4 s of pre-roll), speech end closes it; partials
     /// arrive while talking and one final per utterance. The language is the selected <see cref="AppLanguage"/>, passed
-    /// to the model explicitly: SenseVoice for English and Korean; Arabic, which SenseVoice can't transcribe, goes to
-    /// Whisper (ModelRoots.WhisperSize) with the Arabic language token (final transcript only, no partials).
+    /// to the model explicitly: SenseVoice for English and Korean; Arabic and Turkish, which SenseVoice can't transcribe, go
+    /// to Whisper (ModelRoots.WhisperSizeFor) with their language token (final transcript only, no partials).
     /// </summary>
     public sealed class VoiceInput : IDisposable
     {
@@ -29,9 +29,12 @@ namespace VoiceAgent
         readonly MicrophoneStream m_Mic = new();
         readonly SileroVad m_Vad;
         readonly SenseVoiceRecognizer m_Stt;
+        // Whisper models by size: Arabic and Turkish may use different ones (the dialect model speaks only Arabic).
+        readonly Dictionary<string, WhisperRecognizer> m_Whispers = new();
         WhisperRecognizer m_Whisper;
         Lang m_Language;
         bool m_WhisperUtterance;
+        Lang m_UtteranceLanguage;
         readonly float[] m_PreRoll = new float[PreRollSamples];
         readonly List<float> m_Utterance = new();
         float[] m_Finished = Array.Empty<float>();
@@ -76,7 +79,7 @@ namespace VoiceAgent
         // seconds, so the field is set directly (the package reads it on every pass).
         static readonly FieldInfo s_SenseVoiceLanguage = typeof(SenseVoiceRecognizer).GetField("m_Language", BindingFlags.Instance | BindingFlags.NonPublic);
 
-        /// <summary>The language the next utterance is transcribed in; Arabic loads Whisper on first use.</summary>
+        /// <summary>The language the next utterance is transcribed in; Arabic and Turkish load Whisper on first use.</summary>
         public void SetLanguage(Lang lang)
         {
             m_Language = lang;
@@ -91,24 +94,34 @@ namespace VoiceAgent
 
         void LoadWhisper()
         {
-            if (m_Whisper != null || m_Disposed) return;
-            var installed = ModelRoots.InstalledWhisper();
+            m_Whisper = null;
+            if (m_Disposed) return;
+            var lang = m_Language;
+            var name = lang == Lang.Tr ? "Turkish" : "Arabic";
+            var wanted = ModelRoots.WhisperSizeFor(lang);
+            var installed = ModelRoots.InstalledWhisper(lang);
             if (installed == null)
             {
-                Debug.LogWarning($"[Voice] Arabic speech needs Whisper-{ModelRoots.WhisperSize} in {ModelRoots.Whisper}: install it from the VoiceAgent ▸ Speech menu");
+                Debug.LogWarning($"[Voice] {name} speech needs Whisper-{wanted} in {ModelRoots.WhisperFor(wanted)}: install it from the VoiceAgent ▸ Speech menu");
                 return;
             }
-            if (installed != ModelRoots.WhisperSize)
+            if (installed != wanted)
             {
-                Debug.LogWarning($"[Voice] Whisper-{ModelRoots.WhisperSize} isn't installed (VoiceAgent ▸ Speech menu); using Whisper-{installed} for Arabic.");
-                ModelRoots.WhisperSize = installed;
+                Debug.LogWarning($"[Voice] Whisper-{wanted} isn't installed (VoiceAgent ▸ Speech menu); using Whisper-{installed} for {name}.");
+                if (lang == Lang.Ar) ModelRoots.WhisperSize = installed;
+            }
+            if (m_Whispers.TryGetValue(installed, out var loaded))
+            {
+                m_Whisper = loaded;
+                return;
             }
             try
             {
                 var whisper = new WhisperRecognizer();
-                whisper.Load(ModelRoots.Whisper);
+                whisper.Load(ModelRoots.WhisperFor(installed));
+                m_Whispers[installed] = whisper;
                 m_Whisper = whisper;
-                Debug.Log($"[Voice] Whisper-{ModelRoots.WhisperSize} loaded (Arabic)");
+                Debug.Log($"[Voice] Whisper-{installed} loaded ({name})");
             }
             catch (Exception e)
             {
@@ -178,6 +191,7 @@ namespace VoiceAgent
             m_InSpeech = true;
             // The language can't change inside an utterance: it is fixed here, when speech starts.
             m_WhisperUtterance = SpeechLanguage.UsesWhisper(m_Language) && m_Whisper != null;
+            m_UtteranceLanguage = m_Language;
             // Right after the mic opens the pre-roll holds fewer real samples than its length: push only those, so their
             // stream positions line up with the chunks that follow.
             var recent = m_PreRoll[(PreRollSamples - (int)Math.Min(PreRollSamples, m_PreRollEnd))..];
@@ -194,9 +208,12 @@ namespace VoiceAgent
         async Awaitable FinishWhisperAsync(float[] audio)
         {
             string text;
+            // The language can switch while Whisper runs; this utterance keeps its model and language.
+            var whisper = m_Whisper;
+            var lang = m_UtteranceLanguage;
             try
             {
-                text = await m_Whisper.TranscribeAsync(audio, AppLanguage.Code(Lang.Ar), prompt: SpeechLanguage.ArabicPrompt);
+                text = await whisper.TranscribeAsync(audio, AppLanguage.Code(lang), prompt: SpeechLanguage.PromptFor(lang));
                 if (SpeechLanguage.IsHallucination(text, audio.Length / (double)WhisperRecognizer.SampleRate))
                 {
                     Debug.Log($"[Voice] Whisper hallucinated (repeated or copied its prompt), dropped: {text}");
@@ -209,7 +226,7 @@ namespace VoiceAgent
                 text = string.Empty;
             }
             if (m_Disposed) return;
-            Debug.Log($"[Voice] Whisper (ar, {m_Whisper.LastMs:F0} ms): {text}");
+            Debug.Log($"[Voice] Whisper ({AppLanguage.Code(lang)}, {whisper.LastMs:F0} ms): {text}");
             Final?.Invoke(text);
         }
 
@@ -222,6 +239,7 @@ namespace VoiceAgent
             if (SpeechLanguage.UsesWhisper(m_Language))
             {
                 if (m_Whisper == null) LoadWhisper();
+                m_UtteranceLanguage = m_Language;
                 if (m_Whisper != null) await FinishWhisperAsync(audio);
                 return;
             }
@@ -239,7 +257,8 @@ namespace VoiceAgent
         {
             m_Disposed = true;
             AppLanguage.Changed -= SetLanguage;
-            m_Whisper?.Dispose();
+            foreach (var whisper in m_Whispers.Values) whisper.Dispose();
+            m_Whispers.Clear();
             m_Mic.Dispose();
             m_Vad.Dispose();
             m_Stt.Dispose();

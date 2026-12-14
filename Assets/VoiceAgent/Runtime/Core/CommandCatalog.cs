@@ -4,9 +4,10 @@ using UnityEngine;
 
 namespace VoiceAgent
 {
-    public enum Lang { Ko, En, Ar }
+    public enum Lang { Ko, En, Ar, Tr }
 
-    /// <summary>The script a text is written in: Hangul → Korean, Arabic letters → Arabic, anything else → English.</summary>
+    /// <summary>The language a text is written in: Hangul → Korean, Arabic letters → Arabic, the letters only Turkish writes (ğ ı İ ş,
+    /// <see cref="TurkishText.HasTurkishLetters"/>) → Turkish, anything else → English.</summary>
     public static class LangDetect
     {
         public static Lang Of(string text)
@@ -16,20 +17,21 @@ namespace VoiceAgent
                 if (c >= '가' && c <= '힣') return Lang.Ko;
                 if (ArabicText.IsArabicLetter(c)) return Lang.Ar;
             }
-            return Lang.En;
+            return TurkishText.HasTurkishLetters(text) ? Lang.Tr : Lang.En;
         }
     }
 
     [Serializable]
     public sealed class Command
     {
-        public string id, icon, color, label, reply, label_ko, reply_ko, label_ar, reply_ar;
+        public string id, icon, color, label, reply, label_ko, reply_ko, label_ar, reply_ar, label_tr, reply_tr;
         public string[] options;
 
         public string Label(Lang lang) => lang switch
         {
             Lang.Ko when !string.IsNullOrEmpty(label_ko) => label_ko,
             Lang.Ar when !string.IsNullOrEmpty(label_ar) => label_ar,
+            Lang.Tr when !string.IsNullOrEmpty(label_tr) => label_tr,
             _ => label,
         };
 
@@ -38,6 +40,7 @@ namespace VoiceAgent
         {
             Lang.Ko when !string.IsNullOrEmpty(reply_ko) => reply_ko,
             Lang.Ar when !string.IsNullOrEmpty(reply_ar) => reply_ar,
+            Lang.Tr when !string.IsNullOrEmpty(reply_tr) => reply_tr,
             _ => reply,
         };
         public Color Tint => ColorUtility.TryParseHtmlString(color, out var c) ? c : Color.gray;

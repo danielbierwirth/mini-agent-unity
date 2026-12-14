@@ -50,6 +50,21 @@ namespace VoiceAgent
             return null;
         }
 
+        /// <summary>
+        /// The Whisper size a language is heard with: Arabic uses <see cref="WhisperSize"/>; Turkish the same size, except
+        /// that the Arabic dialect fine-tune is swapped for stock small (fine-tuning on Arabic costs it its other languages).
+        /// </summary>
+        public static string WhisperSizeFor(Lang lang) => lang == Lang.Tr && WhisperSize == "small-dialect" ? "small" : WhisperSize;
+
+        /// <summary>The Whisper for <paramref name="lang"/> if installed, else the largest installed one that speaks it, else null.</summary>
+        public static string InstalledWhisper(Lang lang)
+        {
+            if (lang != Lang.Tr) return InstalledWhisper();
+            foreach (var size in new[] { WhisperSizeFor(lang), "small", "base", "tiny" })
+                if (WhisperRecognizer.Exists(WhisperFor(size))) return size;
+            return null;
+        }
+
         public static string WhisperFolderOf(ArabicWhisper model) => model switch
         {
             ArabicWhisper.Tiny => "tiny",
@@ -124,7 +139,8 @@ namespace VoiceAgent
         }
     }
 
-    /// <summary>The Whisper model Arabic speech goes to (VoiceAgent ▸ Speech ▸ Download Whisper … installs each).</summary>
+    /// <summary>The Whisper model Arabic speech goes to (VoiceAgent ▸ Speech ▸ Download Whisper … installs each). Turkish uses the
+    /// same size, with stock small in place of the Arabic dialect model (<see cref="ModelRoots.WhisperSizeFor"/>).</summary>
     public enum ArabicWhisper
     {
         [InspectorName("Whisper tiny (fastest)")] Tiny,

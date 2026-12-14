@@ -29,7 +29,7 @@ namespace NeedleTest
             ["باريس"] = "Paris", ["طوكيو"] = "Tokyo", ["سيول"] = "Seoul", ["نيويورك"] = "New York",
         };
 
-        static string Pick(string en, string ko, string ar) => AppLanguage.Pick(en, ko, ar);
+        static string Pick(string en, string ko, string ar, string tr) => AppLanguage.Pick(en, ko, ar, tr);
 
         // Common English misspellings -> canonical name. The model is trained to correct
         // typos in the city arg, but this is a runtime safety net (matched case-insensitively).
@@ -95,15 +95,15 @@ namespace NeedleTest
 
         static string WxDesc(int code) => code switch
         {
-            0 => Pick("clear", "맑음", "صافٍ"), 1 => Pick("mostly clear", "대체로 맑음", "صافٍ في الغالب"),
-            2 => Pick("partly cloudy", "구름 조금", "غائم جزئيًا"), 3 => Pick("overcast", "흐림", "غائم"),
-            45 or 48 => Pick("foggy", "안개", "ضبابي"), >= 51 and <= 67 => Pick("rain", "비", "مطر"),
-            >= 71 and <= 86 => Pick("snow", "눈", "ثلج"), >= 95 => Pick("thunderstorm", "뇌우", "عاصفة رعدية"),
-            _ => Pick("precipitation", "강수", "هطول"),
+            0 => Pick("clear", "맑음", "صافٍ", "açık"), 1 => Pick("mostly clear", "대체로 맑음", "صافٍ في الغالب", "çoğunlukla açık"),
+            2 => Pick("partly cloudy", "구름 조금", "غائم جزئيًا", "parçalı bulutlu"), 3 => Pick("overcast", "흐림", "غائم", "kapalı"),
+            45 or 48 => Pick("foggy", "안개", "ضبابي", "sisli"), >= 51 and <= 67 => Pick("rain", "비", "مطر", "yağmurlu"),
+            >= 71 and <= 86 => Pick("snow", "눈", "ثلج", "karlı"), >= 95 => Pick("thunderstorm", "뇌우", "عاصفة رعدية", "gök gürültülü fırtına"),
+            _ => Pick("precipitation", "강수", "هطول", "yağışlı"),
         };
 
-        static string NoCity(string city) => Pick($"Couldn't find the city '{city}'.", $"'{city}' 도시를 찾지 못했어요.", $"لم أجد مدينة '{city}'.");
-        static string TimeIn(string time, string city) => Pick($"It's currently {time} in {city}.", $"{city}은(는) 지금 {time}이에요.", $"الساعة الآن {time} في {city}.");
+        static string NoCity(string city) => Pick($"Couldn't find the city '{city}'.", $"'{city}' 도시를 찾지 못했어요.", $"لم أجد مدينة '{city}'.", $"'{city}' şehrini bulamadım.");
+        static string TimeIn(string time, string city) => Pick($"It's currently {time} in {city}.", $"{city}은(는) 지금 {time}이에요.", $"الساعة الآن {time} في {city}.", $"{city} saatiyle şu an {time}.");
 
         public static IEnumerator GetWeather(string city, Action<string> done)
         {
@@ -119,7 +119,8 @@ namespace NeedleTest
                     var w = JsonUtility.FromJson<WxResp>(t).current_weather;
                     answer = Pick($"It's currently {w.temperature:F1}°C in {city}, {WxDesc(w.weathercode)}, wind {w.windspeed:F0} km/h.",
                                   $"{city}은(는) 지금 {w.temperature:F1}°C, {WxDesc(w.weathercode)}, 바람 {w.windspeed:F0} km/h예요.",
-                                  $"الطقس الآن في {city}: {w.temperature:F1}°C، {WxDesc(w.weathercode)}، والرياح {w.windspeed:F0} كم/س.");
+                                  $"الطقس الآن في {city}: {w.temperature:F1}°C، {WxDesc(w.weathercode)}، والرياح {w.windspeed:F0} كم/س.",
+                                  $"{city} şu an {w.temperature:F1}°C, {WxDesc(w.weathercode)}, rüzgâr {w.windspeed:F0} km/sa.");
                 },
                 e => answer = "(weather API error: " + e + ")");
             done(answer);
@@ -144,7 +145,7 @@ namespace NeedleTest
                         catch { local = TimeIn($"{DateTime.Now:HH:mm}", r.city); }
                     },
                     _ => { });
-                done(local ?? Pick($"It's currently {DateTime.Now:HH:mm}.", $"지금은 {DateTime.Now:HH:mm}이에요.", $"الساعة الآن {DateTime.Now:HH:mm}."));
+                done(local ?? Pick($"It's currently {DateTime.Now:HH:mm}.", $"지금은 {DateTime.Now:HH:mm}이에요.", $"الساعة الآن {DateTime.Now:HH:mm}.", $"Saat şu an {DateTime.Now:HH:mm}."));
                 yield break;
             }
             GeoHit hit = null;
@@ -170,7 +171,8 @@ namespace NeedleTest
                     var r = JsonUtility.FromJson<IpResp>(t);
                     answer = Pick($"You're near {r.city}, {r.regionName}, {r.country}. (based on IP)",
                                   $"{r.country} {r.regionName} {r.city} 근처에 계신 것 같아요. (IP 기준)",
-                                  $"أنت بالقرب من {r.city}، {r.regionName}، {r.country}. (بحسب عنوان IP)");
+                                  $"أنت بالقرب من {r.city}، {r.regionName}، {r.country}. (بحسب عنوان IP)",
+                                  $"{r.city}, {r.regionName}, {r.country} yakınındasın. (IP'ye göre)");
                 },
                 e => answer = "(location API error: " + e + ")");
             done(answer);

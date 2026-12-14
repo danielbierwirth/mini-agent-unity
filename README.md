@@ -1,6 +1,6 @@
 # mini-agent-unity
 
-An **on-device smart-home agent** built in Unity. A tiger lives in an isometric 3D home (kitchen, living room, bedroom) and you drive the house with **natural-language commands** in English, Korean or Arabic, **typed or spoken**. Every command is parsed **fully on-device** by a fine-tuned **FunctionGemma-270M** model running through **Unity Sentis**; speech is transcribed on-device too. When a request isn't a home action, the agent can fall back to an LLM for a conversational reply.
+An **on-device smart-home agent** built in Unity. A tiger lives in an isometric 3D home (kitchen, living room, bedroom) and you drive the house with **natural-language commands** in English, Korean, Arabic or Turkish, **typed or spoken**. Every command is parsed **fully on-device** by a fine-tuned **FunctionGemma-270M** model running through **Unity Sentis**; speech is transcribed on-device too. When a request isn't a home action, the agent can fall back to an LLM for a conversational reply.
 
 The project also contains **Nova**, the voice-agent demo from [voice-agent-unity](#-voice-agent-demo-scene-nova), as a second scene. A button switches between the two.
 
@@ -9,7 +9,7 @@ The project also contains **Nova**, the voice-agent demo from [voice-agent-unity
 ## ✨ Highlights
 * **On-device function calling:** a 270M model turns a sentence into a validated tool call locally.
 * **Voice input:** tap **Mic** and speak; Silero VAD + SenseVoice transcribe on-device and the transcript runs the same turn as a typed command.
-* **Three languages & multi-intent:** English, Korean and Arabic (EN / KR / AR toggle in both scenes), including compound commands like `거실 불 켜고 거실 티비 켜줘` or `شغّل التلفاز وأطفئ ضوء المطبخ`.
+* **Four languages & multi-intent:** English, Korean, Arabic and Turkish (EN / KR / AR / TR toggle in both scenes), including compound commands like `거실 불 켜고 거실 티비 켜줘`, `شغّل التلفاز وأطفئ ضوء المطبخ` or `Televizyonu aç ve mutfak ışığını kapat`.
 * **Embodied:** the tiger walks to the target device, *then* acts; replies appear in a speech bubble over its head and are spoken aloud (Supertonic 3).
 * **Hybrid:** a schema gate validates every call; web answers and anything that isn't a valid home action go to an optional LLM (local or cloud, via Ollama), the same one Nova uses.
 * **Two agents, one project:** switch to the Nova voice-agent demo scene and back with one button.
@@ -70,7 +70,7 @@ Rooms: **kitchen**, **living room**, **bedroom** (room-less commands resolve to 
 Two paths reach the LLM: **(1)** when no valid tool call is produced, the whole turn falls back to it for a conversational reply; **(2)** `web_search` fetches results on-device and then asks the LLM to synthesize a grounded answer. Everything else (all device control) stays fully on-device and offline.
 
 **0. Voice input: `VoiceCommandInput.cs` (optional second input)**
-Tap **Mic** next to the command field. The microphone (16 kHz) feeds Silero VAD, which opens an utterance when you start talking and closes it after 0.7 s of silence; SenseVoice-Small transcribes it in the selected language (English or Korean), with live partial transcripts shown in the command field. Arabic, which SenseVoice can't transcribe, goes to Whisper when the utterance ends (no partials), prompted with the command vocabulary: whisper-small fine-tuned on Arabic dialects by default (see Languages). The final transcript goes to `HomeAgentConnector.SubmitTranscript`, the same turn a typed command runs, so there is still **one agent**. A transcript that arrives while a turn is running waits for it to finish. The speech models load after the agent has warmed up. `InjectTranscript(string)` feeds a transcript through the same path without a microphone (for testing).
+Tap **Mic** next to the command field. The microphone (16 kHz) feeds Silero VAD, which opens an utterance when you start talking and closes it after 0.7 s of silence; SenseVoice-Small transcribes it in the selected language (English or Korean), with live partial transcripts shown in the command field. Arabic and Turkish, which SenseVoice can't transcribe, go to Whisper when the utterance ends (no partials), prompted with the command vocabulary: whisper-small fine-tuned on Arabic dialects by default for Arabic, stock whisper-small for Turkish (see Languages). The final transcript goes to `HomeAgentConnector.SubmitTranscript`, the same turn a typed command runs, so there is still **one agent**. A transcript that arrives while a turn is running waits for it to finish. The speech models load after the agent has warmed up. `InjectTranscript(string)` feeds a transcript through the same path without a microphone (for testing).
 
 **1. On-device inference: `FunctionGemmaGenerator` (Unity package `com.sky-kim.functiongemma-home`)**
 The model is FunctionGemma-270M-it (Gemma3 architecture: 18 layers, multi-query attention with a single KV head, head-dim 256, 262 144-token vocab, `gelu_pytorch_tanh`, 512-token sliding-attention window). It runs in Unity Sentis (`com.unity.ai.inference`) on the `GPUCompute` backend (measured ~2× faster than CPU Burst, token-identical). Because Sentis has no built-in KV cache, the cache is managed manually as plain graph I/O:
@@ -151,15 +151,21 @@ Ollama cloud models such as `gpt-oss:120b-cloud` also work through the same daem
 
 Any OpenAI-compatible endpoint works; point it wherever you like, or disable it entirely.
 
-## 🌐 Languages (EN / KR / AR)
-The **EN / 한국어 / العربية** toggle (top bar, both scenes) sets one shared language (`AppLanguage`, kept in PlayerPrefs). Switching takes effect on the next turn, without reloading the scene:
+## 🌐 Languages (EN / KR / AR / TR)
+The **EN / 한국어 / العربية / Türkçe** toggle (top bar, both scenes) sets one shared language (`AppLanguage`, kept in PlayerPrefs). Switching takes effect on the next turn, without reloading the scene:
 
 * **Speech to text:** the selected language is passed to the model explicitly. SenseVoice-Small handles English and Korean; it has no Arabic, so Arabic goes to **Whisper** (multilingual) with the `<|ar|>` token. Whisper isn't in git; Whisper is prompted with the Arabic command words (`SpeechLanguage.ArabicPrompt`), which steers short commands to the right spelling.
 * **Arabic speech model (default: dialects):** both scenes use **VoiceAgent ▸ Speech ▸ Install Whisper Small (Arabic dialects)**, which installs [`oddadmix/whisper-small-arabic-dialectal-v2`](https://huggingface.co/oddadmix/whisper-small-arabic-dialectal-v2) (Apache 2.0), whisper-small fine-tuned on 13 dialects (Gulf, Iraqi, Egyptian, Levantine, Maghrebi, …), to `StreamingAssets/Whisper/small-dialect` (543 MB). It has no ONNX export on Hugging Face, so the menu first runs `Tools/export_whisper_dialect.sh`, which needs `python3` and exports it with Optimum into `Library/WhisperExport` (the first run downloads about 2 GB and takes a few minutes). It is as fast as stock small, transcribes closer to what was said, and stays silent on noise where stock small repeats its prompt. Without Python, **VoiceAgent ▸ Speech ▸ Download Whisper Tiny / Base / Small** installs stock Whisper instead (114 / 194 / 543 MB to `StreamingAssets/Whisper/<size>`); when the dialect model is missing, the scenes fall back to the largest stock size installed and log a warning.
 * **Choosing the Arabic model:** the **Arabic Speech** dropdown on `VoiceAgentDemoScene` (Nova) and on `VoiceCommandInput` (Tiger) picks Whisper small with Arabic dialects (the default), small, base or tiny; only the chosen one needs to be installed, and a player build ships every size in `StreamingAssets/Whisper`, so delete the ones you don't use before building. [Docs/stt-roundtrip.md](Docs/stt-roundtrip.md) compares the sizes on the EN / KR / AR test phrases.
 * **Understanding:** FunctionGemma and Nova's Decision AI head were trained on English and Korean only, so an Arabic command is first rewritten to the English command it means (`ArabicCommands`: `أطفئ أضواء المطبخ` → `turn off the kitchen light`). Tool names, arguments and device IDs stay English; English, Korean and Arabic device and room names all land on the same IDs. Arabic questions (أين، ما، من، كيف، هل … and the Gulf, Levantine and Egyptian forms وين، شو، ليش، مين …) go to the web search; other Arabic that isn't a command goes to chat. Commands accept the dialect verbs too: ولّع / شعّل / ضوّي (switch on), طفّي / سكّر / بطّل (switch off, stop), حطّ (put on: music, the TV), بدي / عايز / ابغى اسمع (I want to listen to), علّي / زوّد (louder), وطّي / هدّي (quieter), and شو / قديش / الساعة كام (what time is it), وين أنا (where am I), مين انت / شو اسمك (who are you).
-* **Replies:** device replies, persona lines and info answers are in the selected language (`AgentReplies`, `Commands.json` / `Persona.json` `_ko` / `_ar` fields); the chat models are told to answer in it.
+* **Replies:** device replies, persona lines and info answers are in the selected language (`AgentReplies`, `Commands.json` / `Persona.json` `_ko` / `_ar` / `_tr` fields); the chat models are told to answer in it.
 * **Speech output (both scenes):** Supertonic 3 speaks Arabic replies with its `<ar>` language tag, the same way supertonic3-unity does: NFKD normalization and a character-level `unicode_indexer`, no phonemizer, language-independent voice styles. Supertonic doesn't read digits in Arabic, so numbers are spelled out as Arabic words before synthesis (`ArabicNumbers`: `30%` → ثلاثون بالمئة, `3:05` → الثالثة وخمس دقائق, `22.5°` → اثنان وعشرون فاصلة خمسة درجة); the on-screen text keeps the digits.
+* **Turkish:** handled like Arabic, with the differences Latin script brings.
+  * **Speech to text:** stock Whisper with `<|tr|>` and a Turkish command-word prompt (`SpeechLanguage.TurkishPrompt`). It uses the size picked in the **Arabic Speech** dropdown, except that the Arabic dialect fine-tune (which only speaks Arabic) is swapped for stock small (`ModelRoots.WhisperSizeFor`). Arabic and Turkish can each load their own Whisper.
+  * **Understanding:** `TurkishCommands` rewrites Turkish commands to English (`mutfak ışığını kapat` → `turn off the kitchen light`, `İstanbul'da hava nasıl?` → `what's the weather in Istanbul`), matching word stems so suffixes don't matter (`ışık` / `ışığını`, `mutfaktaki`), splitting on `ve` / `sonra` and after `-ıp` verbs (`kapatıp`), and accepting ASCII typing (`isigi ac`). `sesi aç` / `sesi kıs` turn the volume up / down. Questions (kim, ne, nerede, neden, nasıl, kaç, mı …) go to the web search on Turkish Wikipedia; questions about the assistant (`nasılsın`, `-sin` / `-sun` verbs) and anything else go to chat. `NativeCommands` is the one entry point the scenes call for both Arabic and Turkish.
+  * **Detecting Turkish:** Latin script can't tell Turkish from English, so text counts as Turkish when it has ğ / ı / İ / ş, or when Turkish is selected and it holds a common Turkish word or is a Turkish command (`TurkishText.IsTurkish`). English typed while Turkish is selected still reaches the models unchanged.
+  * **Speech output:** Supertonic's `<tr>` voice; numbers are spelled out as Turkish words first (`TurkishNumbers`: `%30` → yüzde otuz, `15:05` → on beş sıfır beş, `22.5°C` → yirmi iki virgül beş derece).
+  * **Text:** no extra font: LiberationSans' dynamic fallback renders ğ, ı, İ, ş.
 * **Text:** every text is an RTL Text Mesh Pro component (`AutoRtlText`, RTLTMPro 4.0.0 from `https://github.com/hk1ll3r/RTLTMPro.git?path=/UPMPackage`) on TMP's LiberationSans SDF, with **Noto Sans KR** (dynamic) and **Noto Sans Arabic** (static 1024² atlas baked from RTLTMPro's `ArabicAll.txt`) as fallbacks. Force Fix turns on only for text that contains Arabic, so mixed Arabic + English + numbers render right-to-left in the right order while English and Korean stay on TMP's normal path; Preserve Numbers is on; Farsi is off.
 
 ## 🗂 Project structure
@@ -173,7 +179,7 @@ Assets/
 │  ├─ AgentInfoApis.cs            # weather / time / location backends
 │  ├─ RuntimeNavMeshBake.cs       # bakes the NavMesh at startup
 │  ├─ TigerSpeechBubble.cs        # speech bubble above Tiger's head
-│  └─ MiniAgentTestRunner.cs      # scripted command list (English, Korean or Arabic, per the selected language), started/stopped with a button
+│  └─ MiniAgentTestRunner.cs      # scripted command list (English, Korean, Arabic or Turkish, per the selected language), started/stopped with a button
 ├─ Voice/
 │  └─ VoiceCommandInput.cs        # Mic button: speech → transcript → HomeAgentConnector
 ├─ Scripts/
@@ -186,7 +192,7 @@ Assets/
 │  └─ VoiceAgentDemo.unity        # Nova
 ├─ VoiceAgent/                    # Nova from voice-agent-unity (Runtime, UI, Resources, Editor)
 │  ├─ Runtime/Audio/              # VoiceInput, MicrophoneStream, SpeechLanguage, WhisperRecognizer: shared by both scenes
-│  └─ Runtime/Language/           # AppLanguage, LanguageToggle, ArabicCommands, ArabicText, AutoRtlText
+│  └─ Runtime/Language/           # AppLanguage, LanguageToggle, NativeCommands, Arabic*/Turkish* rules and numbers, AutoRtlText
 ├─ Fonts/                         # Noto Sans KR / Arabic + TMP font assets (fallbacks of LiberationSans SDF)
 ├─ StreamingAssets/Intent/        # Nova's trained Decision AI head
 ├─ Materials/Mat_TransparentVariant.mat  # keeps the transparent URP Lit variant in player builds
