@@ -19,16 +19,23 @@ namespace VoiceAgent
     /// </summary>
     public static class ArabicCommands
     {
-        static readonly string[] OnVerbs = { "شغل", "تشغيل", "اشعل", "شعل", "ولع", "افتح", "فتح", "اضي", "انر", "نور", "ابدا", "شغلي", "دور", "ادر", "اعزف" };
-        static readonly string[] OffVerbs = { "اطفي", "اطف", "طفي", "اطفا", "اغلق", "اغلاق", "سكر", "قفل", "اقفل", "اوقف", "وقف", "ايقاف", "اسكت", "اوقفي", "طفيه" };
+        /// <summary>How a web search rewrite starts ("search the web for لبنان").</summary>
+        public const string SearchPrefix = "search the web for";
+
+        // Dialect verbs alongside the MSA ones: ولّع/شعّل/ضوّي (Levantine, Gulf, Maghrebi "light, switch on"), حطّ (Levantine,
+        // Gulf "put on": music, the TV), اسمع ("I want to listen to": بدي/عايز/ابغى اسمع موسيقى), بطّل (Levantine, Egyptian
+        // "stop"), سكّت ("silence"), هدّي/وطّي/واطي ("lower"). علّي ("raise") is handled next to a volume word only (see Clause).
+        static readonly string[] OnVerbs = { "شغل", "تشغيل", "اشعل", "شعل", "ولع", "افتح", "فتح", "اضي", "انر", "نور", "ابدا", "شغلي", "دور", "ادر", "اعزف", "ضوي", "حط", "اسمع" };
+        static readonly string[] OffVerbs = { "اطفي", "اطف", "طفي", "اطفا", "اغلق", "اغلاق", "سكر", "قفل", "اقفل", "اوقف", "وقف", "ايقاف", "اسكت", "اوقفي", "طفيه", "بطل", "سكت" };
         static readonly string[] UpVerbs = { "ارفع", "رفع", "زد", "زيد", "زود", "كبر" };
-        static readonly string[] DownVerbs = { "اخفض", "خفض", "قلل", "نزل", "وطي", "خفف", "صغر", "اهدا" };
+        static readonly string[] DownVerbs = { "اخفض", "خفض", "قلل", "نزل", "وطي", "واطي", "خفف", "صغر", "اهدا", "هدي" };
         static readonly string[] SetVerbs = { "اضبط", "ضبط", "اجعل", "خلي", "غير", "حول", "بدل", "لون" };
 
         static readonly string[] LightWords = { "ضو", "اضوا", "نور", "انوار", "مصباح", "مصابيح", "اناره", "اضاه", "لمبه", "لمبات" };
         static readonly string[] TvWords = { "تلفاز", "تلفزيون", "تلفزه", "تليفزيون", "تلفيزيون", "tv" };
         static readonly string[] ComputerWords = { "كمبيوتر", "كومبيوتر", "حاسوب", "حاسب", "لابتوب", "pc" };
-        static readonly string[] VacuumWords = { "مكنس", "روبوت", "تنظيف", "نظف" };
+        // "ربوت": Whisper writes روبوت without its و ("أوقف الربوت").
+        static readonly string[] VacuumWords = { "مكنس", "روبوت", "ربوت", "تنظيف", "نظف" };
         static readonly string[] MusicWords = { "موسيق", "اغني", "اغان", "اغاني" };
         static readonly string[] VolumeWords = { "صوت", "الصوت" };
 
@@ -159,14 +166,20 @@ namespace VoiceAgent
 
             if (Any(words, VolumeWords) && !Any(words, MusicWords))
             {
+                // Whisper hears "قلل الصوت" (lower the volume) as "قل الصوت" ("say the volume"), which means nothing else.
+                // Only the whole word counts, next to a volume word: as a cue, قل would also start قلب, قليل, …
+                if (!up && words.Contains("قل")) down = true;
+                // علّي الصوت (dialect "raise the volume") normalizes to "علي", the preposition "on": it only means "raise"
+                // before a volume word with no number ("خلي الصوت على 30" sets the volume to 30).
+                if (!down && value == null && words.Any(w => w is "علي" or "عليه" || w.StartsWith("عليل", StringComparison.Ordinal))) up = true;
                 if (value != null && !up && !down) return $"set the volume to {value}";
                 if (up && !down) return "turn the volume up";
                 if (down && !up) return "turn the volume down";
                 if (words.Any(w => w is "كم" or "ما")) return "what is the volume";
                 return value != null ? $"set the volume to {value}" : null;
             }
-            if (Any(words, TvWords)) return off ? "turn off the tv" : on ? "turn on the tv" : null;
-            if (Any(words, ComputerWords)) return off ? "turn off the computer" : on ? "turn on the computer" : null;
+            if (Any(words, TvWords)) return off ? $"turn off the {roomPart}tv" : on ? $"turn on the {roomPart}tv" : null;
+            if (Any(words, ComputerWords)) return off ? $"turn off the {roomPart}computer" : on ? $"turn on the {roomPart}computer" : null;
             if (Any(words, MusicWords))
             {
                 if (off) return "stop the music";
@@ -174,7 +187,9 @@ namespace VoiceAgent
                 return on || genre != null ? (genre != null ? $"play {genre} music" : "play music") : null;
             }
             if (Any(words, VacuumWords)) return off ? "stop the robot vacuum" : "start the robot vacuum";
-            if (Any(words, LightWords) || color != null || room != null)
+            // A colour alone is no light command ("ليه السما زرقا؟" is "why is the sky blue?"): it needs a light word, a
+            // room, or a verb that sets or switches something.
+            if (Any(words, LightWords) || room != null || (color != null && (set || on)))
             {
                 if (color != null && !off) return $"change the {roomPart}light to {color}";
                 if (off) return $"turn off the {roomPart}light";
@@ -187,9 +202,10 @@ namespace VoiceAgent
         {
             bool Has(string phrase) => normalized.Contains(Cue(phrase), StringComparison.Ordinal);
 
-            if (Has("من انت") || Has("من تكون") || Has("ما اسمك") || Has("عرف بنفسك") || Has("عرفني بنفسك") || Has("عرفنا بنفسك"))
+            if (Has("من انت") || Has("مين انت") || Has("من تكون") || Has("عرف بنفسك") || Has("عرفني بنفسك") || Has("عرفنا بنفسك") ||
+                (words.Contains("اسمك") && words.Any(w => TimeQuestion.Contains(w))))
                 return "who are you";
-            if (Has("اين انا") || Has("موقعي") || Has("مكاني"))
+            if (Has("اين انا") || Has("وين انا") || Has("فين انا") || Has("موقعي") || Has("مكاني"))
                 return "where am i";
             if (Any(words, new[] { "طقس", "حراره", "مطر", "امطار" }) || words.Any(w => Forms(w).Contains("جو")))
             {
@@ -197,19 +213,63 @@ namespace VoiceAgent
                 var city = Place(words);
                 return $"what's the weather{(city != null ? " in " + city : string.Empty)}{day}";
             }
-            if ((Any(words, new[] { "ساعه", "وقت" }) && words.Any(w => w is "كم" or "ما" or "ماهو" or "ماهي")) || Has("كم الساعه"))
+            if ((Any(words, new[] { "ساعه", "وقت" }) && words.Any(w => TimeQuestion.Contains(w))) || Has("كم الساعه"))
             {
                 var city = Place(words);
                 return city != null ? $"what time is it in {city}" : "what time is it";
             }
-            if (Any(words, new[] { "اخبار", "خبر" }))
+            // Questions about Nova ("كيف حالك", "كم عمرك", "ما رأيك", "كيف أخبارك") are conversation, never a search.
+            if (words.Any(w => Forms(w).Any(f => Personal.Any(p => Cue(p) == f)))) return null;
+            // News: the noun itself ("أخبار", "خبر", "الأخبار"), not the verb "خبرني" (tell me), which is a search.
+            if (words.Any(w => Forms(w).Any(f => f == Cue("خبر") || f.StartsWith(Cue("اخبار"), StringComparison.Ordinal))))
                 return $"latest news about {Topic(words)}".TrimEnd();
             // "ما هو مستوى الصوت" is a volume question, not a search: device words leave it to the command rules.
             var device = Any(words, LightWords) || Any(words, TvWords) || Any(words, ComputerWords) || Any(words, VacuumWords) || Any(words, MusicWords) || Any(words, VolumeWords);
             if (device) return null;
-            if (Any(words, new[] { "ابحث", "بحث" }) || Has("من هو") || Has("من هي") || Has("ما هو") || Has("ما هي") || words.Contains("متي"))
-                return $"search the web for {Topic(words)}".TrimEnd();
+            if (IsSearch(words) || Has("من هو") || Has("من هي") || Has("ما هو") || Has("ما هي"))
+                return $"{SearchPrefix} {Topic(words)}".TrimEnd();
             return null;
+        }
+
+        /// <summary>"What"/"how much" in MSA and dialect, for "what time is it" (كم الساعة، شو الساعة، الساعة كام، قديش الساعة)
+        /// and "what's your name" (ما اسمك، شو اسمك، اسمك ايه).</summary>
+        static readonly string[] TimeQuestion = { "كم", "ما", "ماهو", "ماهي", "شو", "ايش", "كام", "قديش", "اديش", "ايه", "شنو", "واش" };
+
+        /// <summary>Second-person and small-talk words: a question holding one is about Nova, not the world.</summary>
+        static readonly string[] Personal =
+        {
+            "حالك", "حالكم", "كيفك", "كيفكم", "شلونك", "شلونكم", "ازيك", "ازيكم", "عامل", "عامله", "اخبارك", "اخباركم",
+            "عمرك", "رايك", "رايكم", "تحبني", "تحب", "تحبين", "انت", "انتي", "اسمك", "صحتك", "يومك", "نفسك",
+        };
+
+        /// <summary>
+        /// Question words that ask about the world, in Modern Standard Arabic and the common dialects (Gulf, Levantine,
+        /// Egyptian), as Whisper writes them after <see cref="ArabicText.Normalize"/>: أين/وين/فين, ماذا/شو/إيش/إيه,
+        /// لماذا/ليش/ليه, مين, كم/قديش/كام, متى/إمتى, كيف/ازاي, أي, هل.
+        /// </summary>
+        static readonly string[] QuestionWords =
+        {
+            "اين", "وين", "فين", "ماذا", "شو", "ايش", "ايه", "لماذا", "ليش", "ليه", "مين", "كم", "قديش", "كام",
+            "متي", "امتي", "كيف", "ازاي", "اي", "هل",
+        };
+
+        /// <summary>Requests for information: "ابحث عن", "أخبرني عن", "حدثني عن", "اشرح", "عرّف", "معلومات عن", "جوجل".</summary>
+        static readonly string[] SearchWords =
+        {
+            "ابحث", "بحث", "فتش", "اخبرني", "خبرني", "حدثني", "احكيلي", "اشرح", "اشرحلي", "عرف", "تعريف", "معلومات", "جوجل", "غوغل", "قوقل",
+        };
+
+        static bool IsSearch(List<string> words)
+        {
+            if (words.Count == 0) return false;
+            if (words.Any(w => QuestionWords.Contains(w) || SearchWords.Contains(w))) return true;
+            // "دوّر على" (look for): دوّر alone is also "turn on", which the command rules read.
+            for (var i = 0; i + 1 < words.Count; i++)
+                if (words[i] == "دور" && words[i + 1] == "علي") return true;
+            // "ما" and "من" open a question at the start of the sentence ("ما عاصمة فرنسا؟", "من مخترع الهاتف؟");
+            // inside it they are "not" and "from". "من فضلك" (please) is not "who".
+            if (words[0] is "ما" or "ماهو" or "ماهي") return true;
+            return words[0] == "من" && (words.Count < 2 || words[1] != "فضلك");
         }
 
         /// <summary>The place after في ("in"), as an English name when it is a known city, otherwise as written.</summary>
@@ -227,10 +287,19 @@ namespace VoiceAgent
             return place.Count > 0 ? string.Join(" ", place) : null;
         }
 
-        static readonly string[] TopicStops = { "ابحث", "بحث", "عن", "في", "من", "هو", "هي", "ما", "ماذا", "متي", "اخبار", "خبر", "اخر", "اخبرني", "قل", "لي", "الانترنت", "الويب", "اليوم", "عن" };
+        static readonly string[] TopicStops = { "ابحث", "بحث", "عن", "في", "من", "هو", "هي", "ما", "ماذا", "متي", "اخبار", "خبر", "اخر", "اخبرني", "قل", "لي", "الانترنت", "الويب", "اليوم", "عن", "اين", "لماذا", "كم", "يقع", "تقع", "يوجد", "توجد",
+            "وين", "فين", "شو", "ايش", "ايه", "ليش", "ليه", "مين", "قديش", "كام", "امتي", "كيف", "ازاي", "اي", "هل", "الذي", "التي",
+            "فتش", "خبرني", "حدثني", "احكيلي", "اشرح", "اشرحلي", "عرف", "تعريف", "معلومات", "جوجل", "غوغل", "قوقل" };
 
         /// <summary>A search topic: the words left after the question and search words ("ابحث عن آلان تورنغ" → "الان تورنغ").</summary>
-        public static string Topic(List<string> words) => string.Join(" ", words.Where(w => !IsTopicStop(w)));
+        public static string Topic(List<string> words) => string.Join(" ", words.Where((w, i) => !IsTopicStop(words, i)));
+
+        /// <summary>Whether normalized word <paramref name="i"/> is a question or search word; "دوّر على" (look for) as a pair, since دور alone
+        /// is also "role" and على is also the name Ali.</summary>
+        static bool IsTopicStop(List<string> normalized, int i) =>
+            IsTopicStop(normalized[i]) ||
+            (normalized[i] == "دور" && i + 1 < normalized.Count && normalized[i + 1] == "علي") ||
+            (normalized[i] == "علي" && i > 0 && normalized[i - 1] == "دور");
 
         static bool IsTopicStop(string normalizedWord) => Forms(normalizedWord).Any(f => TopicStops.Contains(f));
 
@@ -238,7 +307,8 @@ namespace VoiceAgent
         public static string SearchTopic(string text)
         {
             var original = Regex.Split(text ?? string.Empty, @"[\s\?\!\.,;:؟،]+").Where(t => t.Length > 0).ToList();
-            var kept = original.Where(w => !IsTopicStop(ArabicText.Normalize(w))).ToList();
+            var normalized = original.Select(ArabicText.Normalize).ToList();
+            var kept = original.Where((w, i) => !IsTopicStop(normalized, i)).ToList();
             return kept.Count > 0 ? string.Join(" ", kept) : text?.Trim();
         }
     }

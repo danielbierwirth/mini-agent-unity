@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using SentisModels;
 using VoiceAgent.Info;
 using VoiceAgent.UI;
@@ -26,8 +27,9 @@ namespace VoiceAgent
     /// <summary>
     /// Turn logic of the voice agent. Typed or spoken text is ranked into command chips;
     /// on submit the best command runs when it is confident enough. "Who are you" gets the persona's introduction,
-    /// weather/time/location/search are answered from the internet, and chat or low-confidence turns get a reply
-    /// from Gemma3 in the persona's voice. Every reply is in the selected <see cref="AppLanguage"/>. Arabic commands are
+    /// weather/time/location/search are answered from the internet (the language model writes web answers from what the
+    /// search found), and chat gets a reply in the persona's voice from the language model (qwen via Ollama), or from
+    /// Gemma3 on-device when it can't be reached. Every reply is in the selected <see cref="AppLanguage"/>. Arabic commands are
     /// rewritten to the English command the Decision AI head was trained on (<see cref="ArabicCommands"/>) before
     /// ranking; the user still sees what they typed or said.
     /// </summary>
@@ -43,6 +45,7 @@ namespace VoiceAgent
         readonly SpeechOutput m_Speech;
         readonly ProceduralMusic m_Music;
         readonly InfoAgent m_Info;
+        readonly LlmClient m_Llm;
         readonly Persona m_Persona;
         readonly TimingPanel m_Timing;
 
@@ -55,11 +58,31 @@ namespace VoiceAgent
         string m_PendingText;
         float m_PendingAt = -1f;
         bool m_Busy;
+        /// <summary>Bumped by <see cref="Reset"/>: a turn that started under an older value is neither shown nor spoken.</summary>
+        int m_Generation;
 
         public bool IsBusy => m_Busy;
 
+        /// <summary>
+        /// Starts fresh (on a language switch): stops the reply being spoken (or synthesized) and drops the answer of a
+        /// turn still waiting for the web or a model, so it isn't shown or spoken in the new chat.
+        /// </summary>
+        public void Reset()
+        {
+            m_Generation++;
+            m_Speech?.Stop();
+        }
+
+        /// <summary>The turn that started at <paramref name="generation"/> was dropped by <see cref="Reset"/>; the mic goes back to idle.</summary>
+        bool Dropped(int generation)
+        {
+            if (generation == m_Generation) return false;
+            m_View.SetMicState(MicState.Idle);
+            return true;
+        }
+
         public AssistantController(CommandCatalog catalog, Persona persona, SmartHome home, DecisionAIRanker ranker, Gemma3Model gemma, AssistantView view,
-            ProceduralMusic music, SpeechOutput speech = null, InfoAgent info = null, TimingPanel timing = null)
+            ProceduralMusic music, SpeechOutput speech = null, InfoAgent info = null, TimingPanel timing = null, LlmClient llm = null)
         {
             m_Timing = timing;
             m_Catalog = catalog;
@@ -71,6 +94,7 @@ namespace VoiceAgent
             m_Gemma = gemma;
             m_Speech = speech;
             m_Info = info;
+            m_Llm = llm;
 
             view.TextChanged += QueueRank;
             view.CanSubmit = () => !m_Busy;
@@ -105,7 +129,16 @@ namespace VoiceAgent
                 m_View.SetChips(null);
                 return null;
             }
-            var top = Ranking.Top(m_Catalog, m_Ranker.Score(ArabicCommands.ForModel(text)), m_View.MaxChips);
+            var rewrite = ArabicText.ContainsArabic(text) ? ArabicCommands.ToEnglish(text) : null;
+            var top = Ranking.Top(m_Catalog, m_Ranker.Score(rewrite ?? text), m_View.MaxChips);
+            // The Arabic rules have already recognised a question about the world; the English-trained head can still
+            // score "search the web for <Arabic words>" as chat ("كيف تعمل الطائرة؟"), so the rules decide.
+            if (rewrite != null && rewrite.StartsWith(ArabicCommands.SearchPrefix, System.StringComparison.Ordinal) && m_Catalog.IndexOf(CommandCatalog.WebSearch) >= 0)
+            {
+                top.RemoveAll(r => r.Command.id == CommandCatalog.WebSearch);
+                top.Insert(0, new RankedCommand(m_Catalog[CommandCatalog.WebSearch], 1f));
+                if (top.Count > m_View.MaxChips) top.RemoveRange(m_View.MaxChips, top.Count - m_View.MaxChips);
+            }
             m_View.SetChips(top);
             return top;
         }
@@ -216,6 +249,7 @@ namespace VoiceAgent
                 // and time read the English rewrite of an Arabic question ("in Dubai"); a search keeps the words as typed.
                 var lang = AppLanguage.Current;
                 var question = command.id == CommandCatalog.WebSearch ? userText : ArabicCommands.ForModel(userText);
+                var generation = m_Generation;
                 m_Busy = true;
                 m_View.SetMicState(MicState.Thinking);
                 var bubble = m_View.AddMessage(InfoAgent.LookingUp(lang), false);
@@ -228,6 +262,7 @@ namespace VoiceAgent
                 {
                     m_Busy = false;
                 }
+                if (Dropped(generation)) return;
                 if (answer == null)
                 {
                     var local = m_Home.Execute(command, userText, lang);
@@ -239,12 +274,12 @@ namespace VoiceAgent
                 foreach (var step in answer.Steps) UnityEngine.Debug.Log($"[Info] {step}");
                 if (answer.Found || command.id != CommandCatalog.WebSearch)
                 {
-                    ActionDone(InfoAgent.ActionLabel(command.id, answer.Sources));
+                    ActionDone(InfoAgent.ActionLabel(command.id, answer));
                     m_View.UpdateMessage(bubble, WithSources(answer.Speech, answer.Sources));
                     await Speak(answer.Speech);
                     return;
                 }
-                await Reply(userText, bubble, m_Persona.SearchMissPrefix(lang));
+                await Reply(userText, bubble, m_Persona.SearchMissPrefix(lang), lang);
                 return;
             }
 
@@ -259,22 +294,43 @@ namespace VoiceAgent
             await Speak(reply);
         }
 
+        /// <summary>
+        /// Chat only gets here when no command matched, so the model can't act: it must not claim it switched something,
+        /// and it stays the persona instead of naming the model behind it.
+        /// </summary>
+        const string ChatRules = "You cannot operate devices from this conversation: if asked to control something, say you can't do that here and never claim you did it. Never say which AI model you are or who made it.";
+
         static string WithSources(string text, string sources) =>
             string.IsNullOrEmpty(sources) ? text : $"{text}\n<size=15><color=#6B6780>{(AppLanguage.Current == Lang.Ar ? "المصدر" : "Source")} / {sources}</color></size>";
 
-        async Awaitable Reply(string text, MessageView bubble = null, string prefix = null)
+        async Awaitable Reply(string text, MessageView bubble = null, string prefix = null, Lang? language = null)
         {
+            // The language the turn started in: a switch mid-turn drops the turn (Reset) rather than answering in the new one.
+            var lang = language ?? AppLanguage.Current;
+            var generation = m_Generation;
             m_Busy = true;
             m_View.SetMicState(MicState.Thinking);
             bubble ??= m_View.AddMessage("…", false);
             // A prefix means the web search found nothing and Gemma answers instead: two sentences at most, like the web answers.
             var search = !string.IsNullOrEmpty(prefix);
             prefix ??= string.Empty;
-            string answer;
+            string answer = null, writer = "Gemma3";
             try
             {
-                m_Gemma.SystemPrompt = m_Persona.SystemPrompt(AppLanguage.Current, search);
-                answer = ReplyText.Clean(await m_Gemma.GenerateAsync(text, 48, partial => m_View.UpdateMessage(bubble, prefix + ReplyText.Clean(partial))));
+                // The language model first (it knows the world and keeps to the language); Gemma3 on-device when it can't
+                // be reached, e.g. without Ollama or on a phone.
+                if (m_Llm != null)
+                {
+                    var system = $"{m_Persona.SystemPrompt(lang, search)} {ChatRules} {AnswerWriter.LanguageRule(lang)} {AnswerWriter.SpokenStyle}";
+                    answer = AnswerWriter.Clean(await m_Llm.CompleteAsync(system, text), lang);
+                    if (answer != null) writer = m_Llm.ShortName;
+                    else UnityEngine.Debug.Log($"[Turn] {m_Llm.ShortName} gave no reply ({m_Llm.LastError ?? "not in the selected language"}), Gemma3 answers");
+                }
+                if (answer == null && !Dropped(generation))
+                {
+                    m_Gemma.SystemPrompt = m_Persona.SystemPrompt(lang, search);
+                    answer = ReplyText.Clean(await m_Gemma.GenerateAsync(text, 48, partial => m_View.UpdateMessage(bubble, prefix + ReplyText.Clean(partial))));
+                }
             }
             catch (System.Exception e)
             {
@@ -286,21 +342,32 @@ namespace VoiceAgent
             {
                 m_Busy = false;
             }
+            if (Dropped(generation)) return;
             // The small model doesn't always keep to the prompt's length, so the cut is also made here.
             if (search && answer != null) answer = InfoText.FirstSentences(answer, 2);
-            // Gemma3-270M doesn't always keep to Arabic; a reply without Arabic letters is replaced rather than shown in
-            // another language.
-            if (AppLanguage.Current == Lang.Ar && answer != null && !ArabicText.ContainsArabic(answer))
+            // Gemma3-270M doesn't always keep to the selected language; a reply in another script is replaced rather than
+            // shown in the wrong language.
+            if (answer != null && !AnswerWriter.InLanguage(answer, lang))
             {
-                UnityEngine.Debug.Log($"[Turn] Gemma answered outside Arabic, replaced: {answer}");
+                UnityEngine.Debug.Log($"[Turn] Gemma answered outside {AppLanguage.Code(lang)}, replaced: {answer}");
                 answer = null;
             }
-            if (string.IsNullOrWhiteSpace(answer)) answer = m_Persona.NotSure(AppLanguage.Current);
+            // Gemma3-270M sometimes just repeats the question ("أين يقع لبنان؟" → "أين يقع لبنان؟"): that is no answer.
+            if (answer != null && Comparable(answer) == Comparable(text))
+            {
+                UnityEngine.Debug.Log($"[Turn] Gemma repeated the question, replaced: {answer}");
+                answer = null;
+            }
+            if (string.IsNullOrWhiteSpace(answer)) answer = m_Persona.NotSure(lang);
             answer = prefix + answer;
-            ActionDone(prefix.Length > 0 ? "Action / search + Gemma3" : "Action / Gemma3 reply");
+            ActionDone(prefix.Length > 0 ? $"Action / search + {writer}" : $"Action / {writer} reply");
             m_View.UpdateMessage(bubble, answer);
             await Speak(answer);
         }
+
+        /// <summary>Text reduced to its letters and digits, lower-cased, with Arabic letter variants folded together.</summary>
+        static string Comparable(string text) =>
+            new string(ArabicText.Normalize(text).Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
         /// <summary>The reply text is ready: records the action stage.</summary>
         void ActionDone(string label)
@@ -312,6 +379,7 @@ namespace VoiceAgent
 
         async Awaitable Speak(string text)
         {
+            UnityEngine.Debug.Log($"[Reply] {text}");
             var start = m_SttSeconds + m_IntentSeconds + m_ActionSeconds;
             if (m_Speech == null || !m_Speech.IsLoaded)
             {

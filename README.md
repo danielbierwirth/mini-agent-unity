@@ -10,8 +10,8 @@ The project also contains **Nova**, the voice-agent demo from [voice-agent-unity
 * **On-device function calling:** a 270M model turns a sentence into a validated tool call locally.
 * **Voice input:** tap **Mic** and speak; Silero VAD + SenseVoice transcribe on-device and the transcript runs the same turn as a typed command.
 * **Three languages & multi-intent:** English, Korean and Arabic (EN / KR / AR toggle in both scenes), including compound commands like `거실 불 켜고 거실 티비 켜줘` or `شغّل التلفاز وأطفئ ضوء المطبخ`.
-* **Embodied:** the tiger walks to the target device, *then* acts; replies appear in a speech bubble over its head.
-* **Hybrid:** a schema gate validates every call; anything that isn't a valid home action defers to an optional LLM (local or cloud, via Ollama).
+* **Embodied:** the tiger walks to the target device, *then* acts; replies appear in a speech bubble over its head and are spoken aloud (Supertonic 3).
+* **Hybrid:** a schema gate validates every call; web answers and anything that isn't a valid home action go to an optional LLM (local or cloud, via Ollama), the same one Nova uses.
 * **Two agents, one project:** switch to the Nova voice-agent demo scene and back with one button.
 
 ## 🗣 What you can say
@@ -62,13 +62,15 @@ Rooms: **kitchen**, **living room**, **bedroom** (room-less commands resolve to 
      │
      └─ info tools (network) ──────────►  AgentInfoApis
           get_time / get_location / get_weather
-          web_search ─► fetch results ─► LLM (grounded synthesis) ─► answer
+          web_search ─► InfoAgent (search + rank) ─► LLM (grounded synthesis) ─► answer
+
+  every reply ─► speech bubble + Supertonic 3 voice
 ```
 
 Two paths reach the LLM: **(1)** when no valid tool call is produced, the whole turn falls back to it for a conversational reply; **(2)** `web_search` fetches results on-device and then asks the LLM to synthesize a grounded answer. Everything else (all device control) stays fully on-device and offline.
 
 **0. Voice input: `VoiceCommandInput.cs` (optional second input)**
-Tap **Mic** next to the command field. The microphone (16 kHz) feeds Silero VAD, which opens an utterance when you start talking and closes it after 0.7 s of silence; SenseVoice-Small transcribes it in the selected language (English or Korean), with live partial transcripts shown in the command field. Arabic, which SenseVoice can't transcribe, goes to Whisper-base when the utterance ends (no partials). The final transcript goes to `HomeAgentConnector.SubmitTranscript`, the same turn a typed command runs, so there is still **one agent**. A transcript that arrives while a turn is running waits for it to finish. The speech models load after the agent has warmed up. `InjectTranscript(string)` feeds a transcript through the same path without a microphone (for testing).
+Tap **Mic** next to the command field. The microphone (16 kHz) feeds Silero VAD, which opens an utterance when you start talking and closes it after 0.7 s of silence; SenseVoice-Small transcribes it in the selected language (English or Korean), with live partial transcripts shown in the command field. Arabic, which SenseVoice can't transcribe, goes to Whisper when the utterance ends (no partials), prompted with the command vocabulary: whisper-small fine-tuned on Arabic dialects by default (see Languages). The final transcript goes to `HomeAgentConnector.SubmitTranscript`, the same turn a typed command runs, so there is still **one agent**. A transcript that arrives while a turn is running waits for it to finish. The speech models load after the agent has warmed up. `InjectTranscript(string)` feeds a transcript through the same path without a microphone (for testing).
 
 **1. On-device inference: `FunctionGemmaGenerator` (Unity package `com.sky-kim.functiongemma-home`)**
 The model is FunctionGemma-270M-it (Gemma3 architecture: 18 layers, multi-query attention with a single KV head, head-dim 256, 262 144-token vocab, `gelu_pytorch_tanh`, 512-token sliding-attention window). It runs in Unity Sentis (`com.unity.ai.inference`) on the `GPUCompute` backend (measured ~2× faster than CPU Burst, token-identical). Because Sentis has no built-in KV cache, the cache is managed manually as plain graph I/O:
@@ -85,9 +87,9 @@ The prompt is assembled to be byte-identical to the fine-tuning chat template; t
 `FgCallParser.ParseAll` extracts one or more calls from the raw text (handling the escape spans and multiple calls). Each parsed call passes through a schema gate that checks the tool exists and every argument is well-typed and in range (enums like light colors, numeric bounds like brightness/volume). Invalid calls are rejected and logged, never executed. Local-intent calls go through the same parser and gate.
 
 **3. Execute: `HomeDeviceController.cs` + `TigerController.cs`**
-Valid calls mutate device state (lights, TV, computer, speaker + volume/genre, vacuum). The tiger (a `NavMeshAgent`) navigates to the relevant device before the state changes, on a NavMesh baked at startup by `RuntimeNavMeshBake`. Responses render in a speech bubble above Tiger's head (`TigerSpeechBubble`). Info tools (`get_weather`, `get_time`, `get_location`, `web_search`) call live web APIs in `AgentInfoApis.cs`; `web_search` additionally grounds a synthesized answer through the LLM.
+Valid calls mutate device state (lights, TV, computer, speaker + volume/genre, vacuum). The tiger (a `NavMeshAgent`) navigates to the relevant device before the state changes, on a NavMesh baked at startup by `RuntimeNavMeshBake`. Responses render in a speech bubble above Tiger's head (`TigerSpeechBubble`) and are spoken by Supertonic 3 (`SpeechOutput`, voice `M1`; the Mic button cuts the reply off). `get_weather`, `get_time` and `get_location` call live web APIs in `AgentInfoApis.cs`; `web_search` runs Nova's search pipeline (`InfoAgent`) and has the LLM write the answer from what it found.
 
-**4. LLM fallback: `AgentCloudClient.cs` (optional)**
+**4. LLM fallback: `LlmClient.cs` (optional, shared with Nova)**
 When no valid tool call comes out (e.g. `오늘 기분 어때?`), the turn defers to an LLM over an **OpenAI-compatible** chat-completions endpoint, with a persona system prompt. Turn the toggle off to run purely on-device; home control still works.
 
 The turn orchestration, status UI, and per-turn timing/harvest logging live in `HomeAgentConnector.cs`.
@@ -103,25 +105,45 @@ The speech and Nova models come the same way, as Hugging Face packages with thei
 |---|---|---|
 | [`com.sky.sentis.silero-vad`](https://huggingface.co/Sky-Kim/com.sky.sentis.silero-vad) | Silero VAD (FP16, CPU) | voice input in both scenes |
 | [`com.sky.sentis.sensevoice`](https://huggingface.co/Sky-Kim/com.sky.sentis.sensevoice) | SenseVoice-Small (FP16, GPU) | voice input in both scenes |
-| [`com.sky.sentis.gemma3-270m-it`](https://huggingface.co/Sky-Kim/com.sky.sentis.gemma3-270m-it) | gemma-3-270m-it (FP16) | Nova: intent ranking + chat |
-| [`com.sky.sentis.supertonic`](https://huggingface.co/Sky-Kim/com.sky.sentis.supertonic) | Supertonic 3 (FP16, CPU) | Nova: text to speech |
+| [`com.sky.sentis.gemma3-270m-it`](https://huggingface.co/Sky-Kim/com.sky.sentis.gemma3-270m-it) | gemma-3-270m-it (FP16) | Nova: intent ranking; chat when the LLM can't be reached |
+| [`com.sky.sentis.supertonic`](https://huggingface.co/Sky-Kim/com.sky.sentis.supertonic) | Supertonic 3 (FP16, CPU) | spoken replies in both scenes (Nova: voice F2, Tiger: M1) |
 
 Before a player build, `ModelBuildStaging` copies these four into `StreamingAssets/Models` (about 1.4 GB) and removes the copy afterwards; Android copies them out of the APK on first launch.
 
 ## 🎙 Voice Agent demo scene (Nova)
-`Assets/Scenes/VoiceAgentDemo.unity` is the demo from [voice-agent-unity](https://github.com/skykim/voice-agent-unity), copied in with its code (`Assets/VoiceAgent`) and intent head (`Assets/StreamingAssets/Intent`). The only change is in the shared `VoiceInput` (see below). Nova is a separate assistant with its own pipeline: Silero VAD + SenseVoice for speech, a frozen gemma-3-270m-it with a trained Decision AI head that ranks 20 commands live while you talk, Gemma3 generation for chat, and Supertonic 3 for spoken replies, all on-device.
+`Assets/Scenes/VoiceAgentDemo.unity` is the demo from [voice-agent-unity](https://github.com/skykim/voice-agent-unity), copied in with its code (`Assets/VoiceAgent`) and intent head (`Assets/StreamingAssets/Intent`). The only change is in the shared `VoiceInput` (see below). Nova is a separate assistant with its own pipeline: Silero VAD + SenseVoice for speech, a frozen gemma-3-270m-it with a trained Decision AI head that ranks 20 commands live while you talk, and Supertonic 3 for spoken replies, all on-device. Web answers and chat are written by the same language model as Tiger's (see [Language model](#-language-model-optional)); Gemma3 generation answers chat on-device when it can't be reached.
 
 **Switching scenes:** a `SceneToggle` button sits in each scene: **Voice Agent** (top-left) in MiniAgentScene, **Mini Agent** (top-center) in VoiceAgentDemo. Loading the other scene unloads the current one, so only one scene's models are in memory at a time. Target scene, label, position, size and font size are set in the Inspector; both scenes must be in the Build Profile's scene list (they are).
 
 Both scenes share one copy of the speech-to-text code (`Assets/VoiceAgent/Runtime/Audio`); Tiger's Mic button uses it through `VoiceCommandInput`. Compared with voice-agent-unity, `VoiceInput` adds an `IsLoaded` flag, catches up on buffered mic audio each frame, and spreads speech recognition over frames on mobile so the 3D scene keeps its frame rate.
 
-## ☁️ LLM Fallback (optional)
-Configured on the `HomeAgentConnector` component:
+## ☁️ Language model (optional)
+Both scenes use one language model, through the shared `LlmClient` (`Assets/VoiceAgent/Runtime/Info`), for the answers a fixed template can't give:
+
+* **Web answers:** `InfoAgent` searches (Wikidata for property questions, Wikipedia in the selected language, plus DuckDuckGo and Bing in English), ranks the passages, and `AnswerWriter` has the model write a one- or two-sentence answer from the best ones. Without the model, the best-ranked sentence is the answer.
+* **Chat:** anything that isn't a command. Tiger answers as Tiger, Nova as Nova (`Persona.json`); without the model Nova falls back to Gemma3 on-device and Tiger says it can't help.
+* Weather, time, location and device replies stay fixed templates, so they don't need the model.
+
+### Setup (Ollama + Qwen)
+1. Install [Ollama](https://ollama.com/download) (macOS / Windows app, or `curl -fsSL https://ollama.com/install.sh | sh` on Linux; on macOS also `brew install ollama`). qwen3.5 needs a recent version, so update an older install.
+2. Start the server: open the Ollama app, or run `ollama serve` in a terminal. It listens on `http://localhost:11434`.
+3. Pull the model (a several-GB download, once):
+   ```sh
+   ollama pull qwen3.5:9b
+   ```
+4. Check that it answers:
+   ```sh
+   ollama run qwen3.5:9b "Say hi in one word."
+   curl http://localhost:11434/v1/models   # qwen3.5:9b should be listed
+   ```
+5. Press **Play**. The defaults below already point at this server and model, so nothing needs to change in the scenes. If the server isn't running, web answers fall back to the best-ranked sentence and chat falls back as described above.
+
+Configured on `HomeAgentConnector` (MiniAgentScene) and `VoiceAgentDemoScene` (VoiceAgentDemo), with the same defaults; an empty endpoint on Nova, or `Use Cloud Fallback` off on Tiger, turns it off. Each scene sends a one-token warm-up request at start so the first answer doesn't wait for Ollama to load the model.
 
 * **Endpoint:** `http://localhost:11434/v1/chat/completions`: an [Ollama](https://ollama.com) server on the same machine.
 * **Model:** `qwen3.5:9b`, a local model (`ollama pull qwen3.5:9b`; needs a recent Ollama).
 * **Reasoning effort:** `none`. Thinking models spend the token budget before answering, and an all-thinking reply comes back empty. Use `none` for qwen3.5 (it ignores `low`), `low` for gpt-oss (it can't turn thinking off), and leave it empty for models without thinking (qwen2.5 rejects the field).
-* **Toggle:** `Use Cloud Fallback` (on by default)
+* **Toggle:** `Use Cloud Fallback` on Tiger (on by default); an empty endpoint on Nova
 
 Ollama cloud models such as `gpt-oss:120b-cloud` also work through the same daemon (`ollama signin`), but need usage credits on the Ollama account; set the reasoning effort to `low` for gpt-oss.
 
@@ -132,10 +154,12 @@ Any OpenAI-compatible endpoint works; point it wherever you like, or disable it 
 ## 🌐 Languages (EN / KR / AR)
 The **EN / 한국어 / العربية** toggle (top bar, both scenes) sets one shared language (`AppLanguage`, kept in PlayerPrefs). Switching takes effect on the next turn, without reloading the scene:
 
-* **Speech to text:** the selected language is passed to the model explicitly. SenseVoice-Small handles English and Korean; it has no Arabic, so Arabic goes to **Whisper** (multilingual) with the `<|ar|>` token. Whisper isn't in git: run **VoiceAgent ▸ Speech ▸ Download Whisper Tiny / Base / Small** once (writes 114 / 194 / 543 MB to `StreamingAssets/Whisper/<size>`); `ModelRoots.WhisperSize` picks the one Arabic uses (default **base**; only that one is needed). [Docs/stt-roundtrip.md](Docs/stt-roundtrip.md) compares the sizes on the EN / KR / AR test phrases.
-* **Understanding:** FunctionGemma and Nova's Decision AI head were trained on English and Korean only, so an Arabic command is first rewritten to the English command it means (`ArabicCommands`: `أطفئ أضواء المطبخ` → `turn off the kitchen light`). Tool names, arguments and device IDs stay English; English, Korean and Arabic device and room names all land on the same IDs. Arabic that isn't a home or info command goes to the chat model (Gemma3 for Nova, the LLM fallback for Tiger).
+* **Speech to text:** the selected language is passed to the model explicitly. SenseVoice-Small handles English and Korean; it has no Arabic, so Arabic goes to **Whisper** (multilingual) with the `<|ar|>` token. Whisper isn't in git; Whisper is prompted with the Arabic command words (`SpeechLanguage.ArabicPrompt`), which steers short commands to the right spelling.
+* **Arabic speech model (default: dialects):** both scenes use **VoiceAgent ▸ Speech ▸ Install Whisper Small (Arabic dialects)**, which installs [`oddadmix/whisper-small-arabic-dialectal-v2`](https://huggingface.co/oddadmix/whisper-small-arabic-dialectal-v2) (Apache 2.0), whisper-small fine-tuned on 13 dialects (Gulf, Iraqi, Egyptian, Levantine, Maghrebi, …), to `StreamingAssets/Whisper/small-dialect` (543 MB). It has no ONNX export on Hugging Face, so the menu first runs `Tools/export_whisper_dialect.sh`, which needs `python3` and exports it with Optimum into `Library/WhisperExport` (the first run downloads about 2 GB and takes a few minutes). It is as fast as stock small, transcribes closer to what was said, and stays silent on noise where stock small repeats its prompt. Without Python, **VoiceAgent ▸ Speech ▸ Download Whisper Tiny / Base / Small** installs stock Whisper instead (114 / 194 / 543 MB to `StreamingAssets/Whisper/<size>`); when the dialect model is missing, the scenes fall back to the largest stock size installed and log a warning.
+* **Choosing the Arabic model:** the **Arabic Speech** dropdown on `VoiceAgentDemoScene` (Nova) and on `VoiceCommandInput` (Tiger) picks Whisper small with Arabic dialects (the default), small, base or tiny; only the chosen one needs to be installed, and a player build ships every size in `StreamingAssets/Whisper`, so delete the ones you don't use before building. [Docs/stt-roundtrip.md](Docs/stt-roundtrip.md) compares the sizes on the EN / KR / AR test phrases.
+* **Understanding:** FunctionGemma and Nova's Decision AI head were trained on English and Korean only, so an Arabic command is first rewritten to the English command it means (`ArabicCommands`: `أطفئ أضواء المطبخ` → `turn off the kitchen light`). Tool names, arguments and device IDs stay English; English, Korean and Arabic device and room names all land on the same IDs. Arabic questions (أين، ما، من، كيف، هل … and the Gulf, Levantine and Egyptian forms وين، شو، ليش، مين …) go to the web search; other Arabic that isn't a command goes to chat. Commands accept the dialect verbs too: ولّع / شعّل / ضوّي (switch on), طفّي / سكّر / بطّل (switch off, stop), حطّ (put on: music, the TV), بدي / عايز / ابغى اسمع (I want to listen to), علّي / زوّد (louder), وطّي / هدّي (quieter), and شو / قديش / الساعة كام (what time is it), وين أنا (where am I), مين انت / شو اسمك (who are you).
 * **Replies:** device replies, persona lines and info answers are in the selected language (`AgentReplies`, `Commands.json` / `Persona.json` `_ko` / `_ar` fields); the chat models are told to answer in it.
-* **Speech output (Nova):** Supertonic 3 speaks Arabic replies with its `<ar>` language tag, the same way supertonic3-unity does: NFKD normalization and a character-level `unicode_indexer`, no phonemizer, language-independent voice styles. Digits become Arabic-Indic before synthesis.
+* **Speech output (both scenes):** Supertonic 3 speaks Arabic replies with its `<ar>` language tag, the same way supertonic3-unity does: NFKD normalization and a character-level `unicode_indexer`, no phonemizer, language-independent voice styles. Supertonic doesn't read digits in Arabic, so numbers are spelled out as Arabic words before synthesis (`ArabicNumbers`: `30%` → ثلاثون بالمئة, `3:05` → الثالثة وخمس دقائق, `22.5°` → اثنان وعشرون فاصلة خمسة درجة); the on-screen text keeps the digits.
 * **Text:** every text is an RTL Text Mesh Pro component (`AutoRtlText`, RTLTMPro 4.0.0 from `https://github.com/hk1ll3r/RTLTMPro.git?path=/UPMPackage`) on TMP's LiberationSans SDF, with **Noto Sans KR** (dynamic) and **Noto Sans Arabic** (static 1024² atlas baked from RTLTMPro's `ArabicAll.txt`) as fallbacks. Force Fix turns on only for text that contains Arabic, so mixed Arabic + English + numbers render right-to-left in the right order while English and Korean stay on TMP's normal path; Preserve Numbers is on; Farsi is off.
 
 ## 🗂 Project structure
@@ -146,11 +170,10 @@ Assets/
 │  ├─ LocalIntents.cs             # rule matcher for stop_vacuum / volume_up / volume_down / introduce_self
 │  ├─ CommandSuggestions.cs       # example command buttons above the input field + shuffle
 │  ├─ ToolCallValidation.cs       # tool schemas + validating gate
-│  ├─ AgentCloudClient.cs         # OpenAI-compatible chat-completions client
-│  ├─ AgentInfoApis.cs            # weather / time / location / web_search backends
+│  ├─ AgentInfoApis.cs            # weather / time / location backends
 │  ├─ RuntimeNavMeshBake.cs       # bakes the NavMesh at startup
 │  ├─ TigerSpeechBubble.cs        # speech bubble above Tiger's head
-│  └─ MiniAgentTestRunner.cs      # scripted command list, started/stopped with a button
+│  └─ MiniAgentTestRunner.cs      # scripted command list (English, Korean or Arabic, per the selected language), started/stopped with a button
 ├─ Voice/
 │  └─ VoiceCommandInput.cs        # Mic button: speech → transcript → HomeAgentConnector
 ├─ Scripts/
@@ -179,9 +202,10 @@ com.sky.sentis.silero-vad / sensevoice / gemma3-270m-it / supertonic (git packag
 1. Install [git-lfs](https://git-lfs.com) (the model packages store their models with LFS).
 2. Open the project in **Unity 6000.6.5f1** (URP).
 3. Wait for the Package Manager to resolve the packages; the first time it downloads the FunctionGemma model (about 436 MB) and the speech, Gemma3 and Supertonic models (about 1.4 GB).
-4. Open `Assets/Scenes/MiniAgentScene.unity` and press **Play**.
-5. Type a command in the on-screen input box and send it, tap **Mic** and say it, or move the tiger with `W` `A` `S` `D`.
-6. Press **Voice Agent** (top-left) to switch to Nova, and **Mini Agent** to come back.
+4. Optional: install Ollama and pull `qwen3.5:9b` for web answers and chat (see [Setup (Ollama + Qwen)](#setup-ollama--qwen)).
+5. Open `Assets/Scenes/MiniAgentScene.unity` and press **Play**.
+6. Type a command in the on-screen input box and send it, tap **Mic** and say it, or move the tiger with `W` `A` `S` `D`.
+7. Press **Voice Agent** (top-left) to switch to Nova, and **Mini Agent** to come back.
 
 The microphone needs permission on first use (macOS asks for the Editor or the player; iOS shows "Tiger listens to your voice commands.").
 
