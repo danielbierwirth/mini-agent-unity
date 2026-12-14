@@ -43,16 +43,31 @@ namespace VoiceAgent.Info
         }
 
         /// <summary>
-        /// Generated text as the assistants show and speak it: no emoji or markdown, and null when it isn't in the selected
-        /// script (a model drifting to English in an Arabic turn) so the caller falls back instead of answering in the
-        /// wrong language.
+        /// Generated text as the assistants show and speak it: no emoji or markdown, and null when it isn't in
+        /// <paramref name="lang"/> (<see cref="InLanguage"/>: a model drifting to English in a Korean or Arabic turn) so the
+        /// caller falls back instead of answering in the wrong language.
         /// </summary>
         public static string Clean(string text, Lang lang)
         {
             if (string.IsNullOrWhiteSpace(text)) return null;
             var clean = ReplyText.Clean(text);
-            if (lang == Lang.Ar && !ArabicText.ContainsArabic(clean)) return null;
-            return clean.Length == 0 ? null : clean;
+            if (clean.Length == 0 || !InLanguage(clean, lang)) return null;
+            return clean;
+        }
+
+        /// <summary>Korean and Arabic replies must contain that script; English ones must contain neither.</summary>
+        public static bool InLanguage(string reply, Lang lang) => lang switch
+        {
+            Lang.Ar => ArabicText.ContainsArabic(reply),
+            Lang.Ko => ContainsHangul(reply),
+            _ => !ArabicText.ContainsArabic(reply) && !ContainsHangul(reply),
+        };
+
+        static bool ContainsHangul(string text)
+        {
+            foreach (var c in text)
+                if (c >= '가' && c <= '힣') return true;
+            return false;
         }
     }
 }

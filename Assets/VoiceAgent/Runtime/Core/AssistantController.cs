@@ -58,8 +58,28 @@ namespace VoiceAgent
         string m_PendingText;
         float m_PendingAt = -1f;
         bool m_Busy;
+        /// <summary>Bumped by <see cref="Reset"/>: a turn that started under an older value is neither shown nor spoken.</summary>
+        int m_Generation;
 
         public bool IsBusy => m_Busy;
+
+        /// <summary>
+        /// Starts fresh (on a language switch): stops the reply being spoken (or synthesized) and drops the answer of a
+        /// turn still waiting for the web or a model, so it isn't shown or spoken in the new chat.
+        /// </summary>
+        public void Reset()
+        {
+            m_Generation++;
+            m_Speech?.Stop();
+        }
+
+        /// <summary>The turn that started at <paramref name="generation"/> was dropped by <see cref="Reset"/>; the mic goes back to idle.</summary>
+        bool Dropped(int generation)
+        {
+            if (generation == m_Generation) return false;
+            m_View.SetMicState(MicState.Idle);
+            return true;
+        }
 
         public AssistantController(CommandCatalog catalog, Persona persona, SmartHome home, DecisionAIRanker ranker, Gemma3Model gemma, AssistantView view,
             ProceduralMusic music, SpeechOutput speech = null, InfoAgent info = null, TimingPanel timing = null, LlmClient llm = null)
@@ -229,6 +249,7 @@ namespace VoiceAgent
                 // and time read the English rewrite of an Arabic question ("in Dubai"); a search keeps the words as typed.
                 var lang = AppLanguage.Current;
                 var question = command.id == CommandCatalog.WebSearch ? userText : ArabicCommands.ForModel(userText);
+                var generation = m_Generation;
                 m_Busy = true;
                 m_View.SetMicState(MicState.Thinking);
                 var bubble = m_View.AddMessage(InfoAgent.LookingUp(lang), false);
@@ -241,6 +262,7 @@ namespace VoiceAgent
                 {
                     m_Busy = false;
                 }
+                if (Dropped(generation)) return;
                 if (answer == null)
                 {
                     var local = m_Home.Execute(command, userText, lang);
@@ -257,7 +279,7 @@ namespace VoiceAgent
                     await Speak(answer.Speech);
                     return;
                 }
-                await Reply(userText, bubble, m_Persona.SearchMissPrefix(lang));
+                await Reply(userText, bubble, m_Persona.SearchMissPrefix(lang), lang);
                 return;
             }
 
@@ -281,8 +303,11 @@ namespace VoiceAgent
         static string WithSources(string text, string sources) =>
             string.IsNullOrEmpty(sources) ? text : $"{text}\n<size=15><color=#6B6780>{(AppLanguage.Current == Lang.Ar ? "المصدر" : "Source")} / {sources}</color></size>";
 
-        async Awaitable Reply(string text, MessageView bubble = null, string prefix = null)
+        async Awaitable Reply(string text, MessageView bubble = null, string prefix = null, Lang? language = null)
         {
+            // The language the turn started in: a switch mid-turn drops the turn (Reset) rather than answering in the new one.
+            var lang = language ?? AppLanguage.Current;
+            var generation = m_Generation;
             m_Busy = true;
             m_View.SetMicState(MicState.Thinking);
             bubble ??= m_View.AddMessage("…", false);
@@ -296,14 +321,14 @@ namespace VoiceAgent
                 // be reached, e.g. without Ollama or on a phone.
                 if (m_Llm != null)
                 {
-                    var system = $"{m_Persona.SystemPrompt(AppLanguage.Current, search)} {ChatRules} {AnswerWriter.LanguageRule(AppLanguage.Current)} {AnswerWriter.SpokenStyle}";
-                    answer = AnswerWriter.Clean(await m_Llm.CompleteAsync(system, text), AppLanguage.Current);
+                    var system = $"{m_Persona.SystemPrompt(lang, search)} {ChatRules} {AnswerWriter.LanguageRule(lang)} {AnswerWriter.SpokenStyle}";
+                    answer = AnswerWriter.Clean(await m_Llm.CompleteAsync(system, text), lang);
                     if (answer != null) writer = m_Llm.ShortName;
                     else UnityEngine.Debug.Log($"[Turn] {m_Llm.ShortName} gave no reply ({m_Llm.LastError ?? "not in the selected language"}), Gemma3 answers");
                 }
-                if (answer == null)
+                if (answer == null && !Dropped(generation))
                 {
-                    m_Gemma.SystemPrompt = m_Persona.SystemPrompt(AppLanguage.Current, search);
+                    m_Gemma.SystemPrompt = m_Persona.SystemPrompt(lang, search);
                     answer = ReplyText.Clean(await m_Gemma.GenerateAsync(text, 48, partial => m_View.UpdateMessage(bubble, prefix + ReplyText.Clean(partial))));
                 }
             }
@@ -317,13 +342,14 @@ namespace VoiceAgent
             {
                 m_Busy = false;
             }
+            if (Dropped(generation)) return;
             // The small model doesn't always keep to the prompt's length, so the cut is also made here.
             if (search && answer != null) answer = InfoText.FirstSentences(answer, 2);
-            // Gemma3-270M doesn't always keep to Arabic; a reply without Arabic letters is replaced rather than shown in
-            // another language.
-            if (AppLanguage.Current == Lang.Ar && answer != null && !ArabicText.ContainsArabic(answer))
+            // Gemma3-270M doesn't always keep to the selected language; a reply in another script is replaced rather than
+            // shown in the wrong language.
+            if (answer != null && !AnswerWriter.InLanguage(answer, lang))
             {
-                UnityEngine.Debug.Log($"[Turn] Gemma answered outside Arabic, replaced: {answer}");
+                UnityEngine.Debug.Log($"[Turn] Gemma answered outside {AppLanguage.Code(lang)}, replaced: {answer}");
                 answer = null;
             }
             // Gemma3-270M sometimes just repeats the question ("أين يقع لبنان؟" → "أين يقع لبنان؟"): that is no answer.
@@ -332,7 +358,7 @@ namespace VoiceAgent
                 UnityEngine.Debug.Log($"[Turn] Gemma repeated the question, replaced: {answer}");
                 answer = null;
             }
-            if (string.IsNullOrWhiteSpace(answer)) answer = m_Persona.NotSure(AppLanguage.Current);
+            if (string.IsNullOrWhiteSpace(answer)) answer = m_Persona.NotSure(lang);
             answer = prefix + answer;
             ActionDone(prefix.Length > 0 ? $"Action / search + {writer}" : $"Action / {writer} reply");
             m_View.UpdateMessage(bubble, answer);

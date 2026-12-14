@@ -127,10 +127,11 @@ namespace VoiceAgent.Scenes
             AppLanguage.Changed += OnLanguageChanged;
         }
 
-        // A new language starts a new chat: the old reply stops speaking and the greeting is shown in the new language.
+        // A new language starts a new chat: the old reply stops speaking (a turn still in progress is dropped) and the
+        // greeting is shown in the new language.
         void OnLanguageChanged(Lang lang)
         {
-            m_Speech.Stop();
+            m_Controller.Reset();
             m_View.ClearMessages();
             m_View.AddMessage(m_Persona.Greeting(lang), false);
         }

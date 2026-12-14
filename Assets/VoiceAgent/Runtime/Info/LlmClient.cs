@@ -48,7 +48,16 @@ namespace VoiceAgent.Info
 
         [Serializable] sealed class Response { public Choice[] choices; }
         [Serializable] sealed class Choice { public Message message; }
-        [Serializable] sealed class Message { public string content; }
+        [Serializable] sealed class Message { public string content; public ToolCall[] tool_calls; }
+        [Serializable] sealed class ToolCall { public Function function; }
+        [Serializable] sealed class Function { public string name; }
+
+        /// <summary>A tool the model may call instead of answering: its name and when to use it (no arguments).</summary>
+        public readonly struct Tool
+        {
+            public readonly string Name, Description;
+            public Tool(string name, string description) => (Name, Description) = (name, description);
+        }
 
         /// <summary>
         /// Loads the model into the daemon with a one-token request, so the first real answer doesn't pay the load
@@ -64,12 +73,29 @@ namespace VoiceAgent.Info
         }
 
         /// <summary>The model's reply to <paramref name="user"/> under <paramref name="system"/>, or null on any failure.</summary>
-        public async Awaitable<string> CompleteAsync(string system, string user, CancellationToken cancel = default)
+        public async Awaitable<string> CompleteAsync(string system, string user, CancellationToken cancel = default) =>
+            (await ChatAsync(system, user, null, cancel)).Content;
+
+        /// <summary>
+        /// The model's reply to <paramref name="user"/>, or the name of the one of <paramref name="tools"/> it called
+        /// instead (OpenAI tool calling; Ollama supports it for qwen). Both are null on any failure. A positive
+        /// <paramref name="maxTokens"/> overrides <see cref="MaxTokens"/> for this request.
+        /// </summary>
+        public async Awaitable<(string Content, string Tool)> ChatAsync(string system, string user, Tool[] tools, CancellationToken cancel = default, int maxTokens = 0)
         {
+            var toolsJson = string.Empty;
+            if (tools != null && tools.Length > 0)
+            {
+                var list = new StringBuilder();
+                foreach (var tool in tools)
+                    list.Append(list.Length == 0 ? string.Empty : ",").Append("{\"type\":\"function\",\"function\":{\"name\":\"").Append(Json(tool.Name))
+                        .Append("\",\"description\":\"").Append(Json(tool.Description)).Append("\",\"parameters\":{\"type\":\"object\",\"properties\":{},\"required\":[]}}}");
+                toolsJson = "\"tools\":[" + list + "],";
+            }
             var body = "{\"model\":\"" + Json(Model) + "\",\"messages\":[" +
                        "{\"role\":\"system\",\"content\":\"" + Json(system) + "\"}," +
-                       "{\"role\":\"user\",\"content\":\"" + Json(user) + "\"}]," +
-                       $"\"temperature\":{Temperature.ToString(System.Globalization.CultureInfo.InvariantCulture)},\"top_p\":0.95,\"max_tokens\":{MaxTokens}," +
+                       "{\"role\":\"user\",\"content\":\"" + Json(user) + "\"}]," + toolsJson +
+                       $"\"temperature\":{Temperature.ToString(System.Globalization.CultureInfo.InvariantCulture)},\"top_p\":0.95,\"max_tokens\":{(maxTokens > 0 ? maxTokens : MaxTokens)}," +
                        (string.IsNullOrEmpty(ReasoningEffort) ? string.Empty : "\"reasoning_effort\":\"" + Json(ReasoningEffort) + "\",") +
                        "\"stream\":false}";
             var clock = Stopwatch.StartNew();
@@ -89,19 +115,22 @@ namespace VoiceAgent.Info
 
                     if (request.result == UnityWebRequest.Result.Success)
                     {
-                        var content = JsonUtility.FromJson<Response>(request.downloadHandler.text)?.choices?[0]?.message?.content?.Trim();
+                        var message = JsonUtility.FromJson<Response>(request.downloadHandler.text)?.choices?[0]?.message;
+                        var called = message?.tool_calls is { Length: > 0 } calls ? calls[0].function?.name : null;
+                        if (!string.IsNullOrEmpty(called)) return (null, called);
+                        var content = message?.content?.Trim();
                         if (string.IsNullOrEmpty(content)) LastError = "empty reply";
-                        return string.IsNullOrEmpty(content) ? null : content;
+                        return (string.IsNullOrEmpty(content) ? null : content, null);
                     }
                     LastError = request.responseCode > 0 ? $"HTTP {request.responseCode}: {request.downloadHandler.text}" : request.error;
-                    if (request.responseCode >= 400 && request.responseCode < 500) return null;
+                    if (request.responseCode >= 400 && request.responseCode < 500) return (null, null);
                 }
-                return null;
+                return (null, null);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 LastError = e.Message;
-                return null;
+                return (null, null);
             }
             finally
             {
